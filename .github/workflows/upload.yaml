@@ -31,7 +31,7 @@ jobs:
     - uses: calcit-lang/setup-calcit@4a5130ea981278fd4f624f2c2cf64e6776742c01 # v1.5.1
       with:
         tools: calcit,caps
-        caps-version: "0.1.1"
+        caps-version: "0.1.2"
         deps-file: deps.cirru
 
     - name: Enable Corepack

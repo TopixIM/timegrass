@@ -91,7 +91,7 @@ try {
     ['edit', 'def', 'app.comp.overview/replay-title-tests!', '--input-format', 'json-ast', '--code',
       JSON.stringify(['defn', 'replay-title-tests!', [], ...tests.map(test => test.code), ...sortTests.map(test => test.code), ...overviewTests.map(test => test.code), ...keydownTests.map(test => test.code), ['app.comp.login/replay-login-tests!'], ['app.comp.notes-page/replay-route-tests!'], ['app.comp.container/replay-container-tests!'], '&unit'])],
     ['edit', 'schema', 'app.comp.overview/replay-title-tests!', '--input-format', 'cirru', '--code',
-      "quote $ Fn (-> Unit) (:features :io :js-ffi :state)"],
+      "quote $ Fn (-> Unit) (:features :io :js-ffi :state) (:open :reflect)"],
   ];
   const transaction = [snapshot, 'edit', 'transaction', '--code', JSON.stringify(operations), '--format', 'json'];
   const preview = JSON.parse(edit(...transaction, '--dry-run'));
