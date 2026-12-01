@@ -44,9 +44,14 @@ try {
     const { data } = JSON.parse(run(snapshot, 'query', 'def', target, '--format', 'json'));
     assert.ok(data.tests.length > 0, `Missing attached boundary tests: ${target}`);
     const replay = `${target.split('/')[0]}/replay-${target.split('/')[1]}!`;
+    // These two existing tests deliberately inspect dynamically decoded values.
+    const inspection = target === 'app.schema/decode-database' || target === 'app.comp.overview/comp-overview';
+    const testSchema = inspection
+      ? 'quote $ Fn (-> Unit) (:features :io :js-ffi :state) (:open :reflect)'
+      : 'quote $ Fn (-> Unit) (:features :io :js-ffi :state)';
     const operations = [
       ['edit', 'def', replay, '--input-format', 'json-ast', '--code', JSON.stringify(['defn', replay.split('/')[1], [], ...data.tests.map(item => item.code), ['println', `|PASS ${target}: ${data.tests.length} attached tests`], '&unit'])],
-      ['edit', 'schema', replay, '--input-format', 'cirru', '--code', "quote $ Fn (-> Unit) (:features :io :js-ffi :state)"],
+      ['edit', 'schema', replay, '--input-format', 'cirru', '--code', testSchema],
     ];
     const args = [snapshot, 'edit', 'transaction', '--code', JSON.stringify(operations), '--format', 'json'];
     const preview = JSON.parse(edit(...args, '--dry-run'));
