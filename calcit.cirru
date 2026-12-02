@@ -131,12 +131,15 @@
         'connect! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn connect! ()
             let
-                url-obj $ unsafe-coerce (url-parse js/location.href true) 'app.client/ParsedUrlHost
+                url-obj $ js-cast (url-parse js/location.href true) 'app.client/ParsedUrlHost
                 query $ .-query url-obj
                 host-value $ .-host query
                 port-value $ .-port query
-                host $ if (js-present? host-value) (unsafe-coerce host-value String) (unsafe-coerce js/location.hostname String)
-                port $ if (js-present? port-value) (unsafe-coerce port-value String)
+                host $ if (js-present? host-value)
+                  .unwrap $ js-nullish->option host-value
+                  unsafe-coerce js/location.hostname String
+                port $ if (js-present? port-value)
+                  .unwrap $ js-nullish->option port-value
                   str $ :port config/site
                 ws-url $ if config/dev? (str |ws:// host |: port) |wss://timegrass.topix.im/ws
               js/console.info |[connection] |opening ws-url
@@ -269,7 +272,7 @@
         'main! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn main! ()
             let
-                dayjs-host $ unsafe-coerce dayjs DayjsFactoryHost
+                dayjs-host $ js-cast dayjs 'DayjsFactoryHost
                 plugin $ unsafe-coerce week-of-year JsObject
               dayjs-host .extend! plugin
             println "|Running mode:" $ if config/dev? |dev |release
@@ -323,7 +326,7 @@
           :doc "|Apply the typed browser recovery policy to the retained ws-edn client."
           :code $ quote $ defn recover-connection! ()
             let
-                navigator-node $ unsafe-coerce js/navigator 'app.client/NavigatorConnectionHost
+                navigator-node $ js-cast js/navigator 'app.client/NavigatorConnectionHost
                 visible? $ match (js-ffi.browser/visibility-state)
                   (:visible) true
                   _ false
