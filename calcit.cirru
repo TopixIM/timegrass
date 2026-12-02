@@ -269,7 +269,7 @@
         'main! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn main! ()
             let
-                dayjs-host $ unsafe-coerce dayjs DayjsFactoryHost
+                dayjs-host $ js-cast dayjs 'DayjsFactoryHost
                 plugin $ unsafe-coerce week-of-year JsObject
               dayjs-host .extend! plugin
             println "|Running mode:" $ if config/dev? |dev |release
