@@ -1778,7 +1778,7 @@
         'current-history-route $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn current-history-route ()
             let
-                now $ unsafe-coerce (dayjs) 'app.comp.navigation/DayjsHost
+                now $ js-cast (dayjs) 'app.comp.navigation/DayjsHost
                 start-day $ .start-of now |week
                 end-day $ .end-of now |week
               schema/Route :history $ schema/HistoryRoute :year (.year now) :week (.week now) :start (.format start-day date-time-format) :end $ .format end-day date-time-format
@@ -1787,14 +1787,14 @@
         'current-notes-route $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn current-notes-route ()
             let
-                now $ unsafe-coerce (dayjs) 'app.comp.navigation/DayjsHost
+                now $ js-cast (dayjs) 'app.comp.navigation/DayjsHost
               schema/Route :notes $ schema/NotesRoute :year (.year now) :month $ .month now
           :examples $ []
           :schema $ quote $ Fn (-> schema/Route) (:features :js-ffi)
         'date-labels $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn date-labels (date-string)
             let
-                host $ unsafe-coerce (dayjs date-string) 'app.comp.navigation/DayjsHost
+                host $ js-cast (dayjs date-string) 'app.comp.navigation/DayjsHost
               if (.valid? host)
                 DateLabels :weekday (.format host |ddd) :month-day (.format host |MM-DD) :week $ .week host
                 raise |Invalid-dayjs-date
@@ -1826,7 +1826,7 @@
         'format-timestamp $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn format-timestamp (timestamp pattern)
             let
-                host $ unsafe-coerce (dayjs timestamp) 'app.comp.navigation/DayjsHost
+                host $ js-cast (dayjs timestamp) 'app.comp.navigation/DayjsHost
               if (.valid? host) (.format host pattern) (raise |Invalid-dayjs-timestamp)
           :examples $ []
           :schema $ quote $ Fn Number String (-> String) (:features :js-ffi)
@@ -1869,7 +1869,7 @@
         'week-bounds $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn week-bounds (year week)
             let
-                base $ unsafe-coerce (dayjs) 'app.comp.navigation/DayjsHost
+                base $ js-cast (dayjs) 'app.comp.navigation/DayjsHost
                 year-day $ .with-year base year
                 target $ .with-week year-day week
                 start $ .start-of target |week
