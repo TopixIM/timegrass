@@ -11,6 +11,14 @@
       :feature-policy $ {}
       :modules $ [] |recollect/ |cumulo-util.calcit/ |cumulo-reel.calcit/ |calcit.std/ |calcit-wss/
       :type-slots $ {}
+    :wasi-host $ {} (:description |) (:init-fn 'app.wasi-host/main!) (:mode :native) (:reload-fn 'app.wasi-host/reload!) (:target :native)
+      :feature-policy $ {}
+      :modules $ [] |calcit-wss/ |calcit.std/
+      :type-slots $ {}
+    :wasi-server $ {} (:description |) (:init-fn 'app.wasi-server/main!) (:mode :native) (:reload-fn 'app.wasi-server/reload!) (:target :wasm)
+      :feature-policy $ {}
+      :modules $ [] |recollect/ |calcit.std/ |cumulo-reel.calcit/ |calcit-wss/
+      :type-slots $ {}
   :files $ {}
     'app.client $ %{} 'FileEntry
       :defs $ {}
@@ -7216,3 +7224,1996 @@
             cumulo-util.core :refer $ find-first
             calcit.std.hash :refer $ md5
             app.schema :as schema
+    'app.wasi-host $ %{} 'FileEntry
+      :defs $ {}
+        '*ctrl-c-task $ %{} 'CodeEntry (:doc "|Signal listener task handle.")
+          :code $ quote $ defref *ctrl-c-task
+            assert-type None $ Option FfiTask
+          :examples $ []
+          :schema $ quote $ Ref (Option FfiTask)
+        '*host-task $ %{} 'CodeEntry (:doc "|Running WASI realtime host task handle.")
+          :code $ quote $ defref *host-task
+            assert-type None $ Option FfiTask
+          :examples $ []
+          :schema $ quote $ Ref (Option FfiTask)
+        'env-port $ %{} 'CodeEntry
+          :doc "|Read TCP listen port from PORT or port environment variables."
+          :code $ quote $ defn env-port (default-port)
+            let
+                raw $ match (get-env |PORT)
+                  (:some v) v
+                  (:none)
+                    .unwrap-or (get-env |port) |
+              if (empty? raw) default-port $ result:unwrap-or (parse-float raw) default-port
+          :examples $ []
+          :schema $ quote $ Fn Number (-> Number) (:features :io)
+        'env-str $ %{} 'CodeEntry (:doc "|Read environment variable string with fallback.")
+          :code $ quote $ defn env-str (k fallback)
+            match (get-env k)
+              (:some v)
+                if (empty? v) fallback v
+              (:none) fallback
+          :examples $ []
+          :schema $ quote $ Fn String String (-> String) (:features :io)
+        'main! $ %{} 'CodeEntry
+          :doc "|Start Timegrass WASI realtime component server via calcit-wss."
+          :code $ quote $ defn main! ()
+            let
+                component-path $ env-str |TIMEGRASS_COMPONENT |.calcit/wasi-out/program.wasm
+                storage-path $ env-str |TIMEGRASS_STORAGE |storage.cirru
+                host $ env-str |HOST |127.0.0.1
+                port $ env-port 11009
+                cfg $ RealtimeHostConfig :component-path component-path :storage-path (Some storage-path) :host host :port port :max-memory-bytes 16777216
+                task $ wss-serve-realtime-component! cfg $ fn (event)
+                  match event
+                    (:listening ws-url health-url) (println "|Timegrass WASI host listening on" ws-url health-url |storage: storage-path)
+                    (:snapshot-saved count) (println "|Timegrass snapshot saved:" count)
+                    (:error msg)
+                      do
+                        match (deref *ctrl-c-task)
+                          (:some ct) (.cancel-with! ct :host-error)
+                          (:none) &unit
+                        raise msg
+                ctrl-task $ on-ctrl-c! on-exit!
+              reset! *host-task $ Some task
+              reset! *ctrl-c-task $ Some ctrl-task
+              , &unit
+          :examples $ []
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'on-exit! $ %{} 'CodeEntry (:doc "|Gracefully cancel WASI host on Ctrl-C.")
+          :code $ quote $ defn on-exit! ()
+            match @*host-task
+              (:some t) (.cancel-with! t :sigint)
+              (:none) &unit
+            reset! *host-task None
+            reset! *ctrl-c-task None
+            println "|Timegrass WASI host exited."
+            , &unit
+          :examples $ []
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'reload! $ %{} 'CodeEntry (:doc "|Reload hook stub.")
+          :code $ quote $ defn reload! () &unit
+          :examples $ []
+          :schema $ quote $ Fn (-> Unit)
+      :ns $ %{} 'NsEntry (:doc |)
+        :code $ quote $ ns app.wasi-host
+          :require
+            calcit.std.process :refer $ on-ctrl-c!
+            wss.wasi :refer $ wss-serve-realtime-component! RealtimeHostConfig
+    'app.wasi-model $ %{} 'FileEntry
+      :defs $ {}
+        'ApplyOutcome $ %{} 'CodeEntry
+          :doc "|Pure state transition outcome plus dirty persistence flag."
+          :code $ quote $ defstruct ApplyOutcome (:db app.wasi-model/TimegrassDb) (:dirty Bool)
+          :examples $ []
+          :schema $ quote StructDef
+        'ClientMsg $ %{} 'CodeEntry
+          :doc "|Closed client synchronization and operation envelope matching app.schema/ClientMessage."
+          :code $ quote $ defenum ClientMsg (:sync/active Number) (:sync/heartbeat Number) (:sync/idle Number) (:sync/resume Number) (:sync/ack Number)
+            :dispatch $ cumulo-reel.core/ReelOp app.wasi-model/WireOp
+            :ping
+          :examples $ []
+          :schema $ quote EnumDef
+        'HistoryRoute $ %{} 'CodeEntry (:doc "|Closed :history route payload.")
+          :code $ quote $ defstruct HistoryRoute (:year Number) (:week Number) (:start String) (:end String)
+          :examples $ []
+          :schema $ quote StructDef
+        'NoteEdit $ %{} 'CodeEntry (:doc "|Closed payload for :note/edit.")
+          :code $ quote $ defstruct NoteEdit (:id String) (:text String)
+          :examples $ []
+          :schema $ quote StructDef
+        'NoteRecord $ %{} 'CodeEntry
+          :doc "|Closed note entity for Timegrass WASI component."
+          :code $ quote $ defstruct NoteRecord (:id String) (:text String) (:time Number)
+            :updated-time $ Option Number
+          :examples $ []
+          :schema $ quote StructDef
+        'NotesRoute $ %{} 'CodeEntry (:doc "|Closed :notes route payload.")
+          :code $ quote $ defstruct NotesRoute (:year Number) (:month Number)
+          :examples $ []
+          :schema $ quote StructDef
+        'TaskEdit $ %{} 'CodeEntry (:doc "|Closed payload for :task/update-working.")
+          :code $ quote $ defstruct TaskEdit (:id String) (:text String)
+          :examples $ []
+          :schema $ quote StructDef
+        'TaskRecord $ %{} 'CodeEntry
+          :doc "|Closed task entity for Timegrass WASI component."
+          :code $ quote $ defstruct TaskRecord (:id String) (:text String) (:detail String) (:pending? Bool)
+            :created-time $ Option Number
+            :touched-time $ Option Number
+            :finished-time $ Option Number
+            :archived-time $ Option Number
+          :examples $ []
+          :schema $ quote StructDef
+        'TimegrassDb $ %{} 'CodeEntry (:doc "|Closed root Timegrass database state.")
+          :code $ quote $ defstruct TimegrassDb (:today String)
+            :users $ Map String app.wasi-model/TimegrassUser
+            :sessions $ Map Number app.wasi-model/TimegrassSession
+          :examples $ []
+          :schema $ quote StructDef
+        'TimegrassRoute $ %{} 'CodeEntry (:doc "|Closed router enum matching Timegrass client.")
+          :code $ quote $ defenum TimegrassRoute (:home) (:profile) (:history app.wasi-model/HistoryRoute) (:notes app.wasi-model/NotesRoute)
+          :examples $ []
+          :schema $ quote EnumDef
+        'TimegrassSession $ %{} 'CodeEntry (:doc "|Closed Timegrass WebSocket session record.")
+          :code $ quote $ defstruct TimegrassSession (:id Number)
+            :user-id $ Option String
+            :nickname $ Option String
+            :router app.wasi-model/TimegrassRoute
+            :messages $ Map String cr/MessageRecord
+          :examples $ []
+          :schema $ quote StructDef
+        'TimegrassUser $ %{} 'CodeEntry (:doc "|Closed persisted Timegrass user record.")
+          :code $ quote $ defstruct TimegrassUser (:id String) (:name String)
+            :nickname $ Option String
+            :avatar $ Option String
+            :password $ Option String
+            :tasks app.wasi-model/UserTasks
+            :notes $ Map String app.wasi-model/NoteRecord
+          :examples $ []
+          :schema $ quote StructDef
+        'UserTasks $ %{} 'CodeEntry
+          :doc "|Closed user task buckets (:working, :pending, :finished)."
+          :code $ quote $ defstruct UserTasks
+            :working $ Map String app.wasi-model/TaskRecord
+            :pending $ Map String app.wasi-model/TaskRecord
+            :finished $ Map String app.wasi-model/TaskRecord
+          :examples $ []
+          :schema $ quote StructDef
+        'WireOp $ %{} 'CodeEntry (:doc "|Closed Timegrass business operation.")
+          :code $ quote $ defenum WireOp (:today String) (:session/remove-message String) (:user/log-in cr/CredentialsPair) (:user/sign-up cr/CredentialsPair) (:user/log-out) (:router/change app.wasi-model/TimegrassRoute) (:task/create-working String) (:task/remove-working String) (:task/finish-working String) (:task/update-working app.wasi-model/TaskEdit) (:task/touch-working String) (:task/put-back String) (:task/pend String) (:note/add String) (:note/edit app.wasi-model/NoteEdit) (:note/remove String)
+          :examples $ []
+          :schema $ quote EnumDef
+        'YearMonth $ %{} 'CodeEntry (:doc "|Gregorian UTC year and 1-based month pair.")
+          :code $ quote $ defstruct YearMonth (:year Number) (:month Number)
+          :examples $ []
+          :schema $ quote StructDef
+        'add-session-msg $ %{} 'CodeEntry (:doc "|Attach feedback notification to session.")
+          :code $ quote $ defn add-session-msg (sess op-id text)
+            let
+                msgs $ assoc (:messages sess) op-id $ cr/MessageRecord :id op-id :text text
+              TimegrassSession :id (:id sess) :user-id (:user-id sess) :nickname (:nickname sess) :router (:router sess) :messages msgs
+          :examples $ []
+          :schema $ quote $ Fn TimegrassSession String String (-> TimegrassSession)
+        'append-opt-num-entry $ %{} 'CodeEntry (:doc "|Append optional numeric entry only when Some.")
+          :code $ quote $ defn append-opt-num-entry (entries key-name v?)
+            match v?
+              (:none) entries
+              (:some n)
+                append entries $ edn/cat $ [] "|(:" key-name "| " (edn/fmt-num n) "|)"
+          :examples $ []
+          :schema $ quote $ Fn (List String) String (Option Number)
+            -> $ List String
+        'append-opt-str-entry $ %{} 'CodeEntry (:doc "|Append optional string entry only when Some.")
+          :code $ quote $ defn append-opt-str-entry (entries key-name v?)
+            match v?
+              (:none) entries
+              (:some s)
+                append entries $ edn/cat $ [] "|(:" key-name "| " (edn/fmt-str s) "|)"
+          :examples $ []
+          :schema $ quote $ Fn (List String) String (Option String)
+            -> $ List String
+        'append-twig-opt-num $ %{} 'CodeEntry (:doc "|Append TwigEntry :number only when Some.")
+          :code $ quote $ defn append-twig-opt-num (entries key-name v?)
+            match v?
+              (:none) entries
+              (:some n)
+                append entries $ diff/twig-entry-tag key-name $ diff/TwigVal :number n
+          :examples $ []
+          :schema $ quote $ Fn (List diff/TwigEntry) String (Option Number)
+            -> $ List diff/TwigEntry
+        'append-twig-opt-str $ %{} 'CodeEntry (:doc "|Append TwigEntry :string only when Some.")
+          :code $ quote $ defn append-twig-opt-str (entries key-name v?)
+            match v?
+              (:none) entries
+              (:some s)
+                append entries $ diff/twig-entry-tag key-name $ diff/TwigVal :string s
+          :examples $ []
+          :schema $ quote $ Fn (List diff/TwigEntry) String (Option String)
+            -> $ List diff/TwigEntry
+        'apply-connect $ %{} 'CodeEntry (:doc "|Register a new session in TimegrassDb.")
+          :code $ quote $ defn apply-connect (db sid)
+            let
+                next-db $ TimegrassDb :today (:today db) :users (:users db) :sessions $ assoc (:sessions db) sid (empty-session sid)
+              ApplyOutcome :db next-db :dirty false
+          :examples $ []
+          :schema $ quote $ Fn TimegrassDb Number (-> ApplyOutcome)
+        'apply-disconnect $ %{} 'CodeEntry (:doc "|Remove a closed session from TimegrassDb.")
+          :code $ quote $ defn apply-disconnect (db sid)
+            let
+                next-db $ TimegrassDb :today (:today db) :users (:users db) :sessions $ dissoc (:sessions db) sid
+              ApplyOutcome :db next-db :dirty false
+          :examples $ []
+          :schema $ quote $ Fn TimegrassDb Number (-> ApplyOutcome)
+        'apply-router-change $ %{} 'CodeEntry (:doc "|Update session TimegrassRoute.")
+          :code $ quote $ defn apply-router-change (db sid next-route)
+            match
+              &map:get (:sessions db) sid
+              (:none) (ApplyOutcome :db db :dirty false)
+              (:some sess)
+                let
+                    next-sess $ TimegrassSession :id (:id sess) :user-id (:user-id sess) :nickname (:nickname sess) :router next-route :messages $ :messages sess
+                  update-sess db sid next-sess false
+          :examples $ []
+          :schema $ quote $ Fn TimegrassDb Number TimegrassRoute (-> ApplyOutcome)
+        'apply-session-remove-message $ %{} 'CodeEntry (:doc "|Dismiss feedback message from session.")
+          :code $ quote $ defn apply-session-remove-message (db sid mid)
+            match
+              &map:get (:sessions db) sid
+              (:none) (ApplyOutcome :db db :dirty false)
+              (:some sess)
+                let
+                    next-sess $ TimegrassSession :id (:id sess) :user-id (:user-id sess) :nickname (:nickname sess) :router (:router sess) :messages $ dissoc (:messages sess) mid
+                  update-sess db sid next-sess false
+          :examples $ []
+          :schema $ quote $ Fn TimegrassDb Number String (-> ApplyOutcome)
+        'apply-user-log-in $ %{} 'CodeEntry
+          :doc "|Authenticate session against stored TimegrassUser and calcit.std.pure/md5."
+          :code $ quote $ defn apply-user-log-in (db creds sid op-id)
+            match
+              &map:get (:sessions db) sid
+              (:none) (ApplyOutcome :db db :dirty false)
+              (:some sess)
+                let
+                    username $ :username creds
+                    password $ :password creds
+                    next-sess $ match
+                      find-user-by-name (:users db) username
+                      (:none)
+                        add-session-msg sess op-id $ edn/cat $ [] "|No user named: " username
+                      (:some u)
+                        let
+                            matched? $ match (:password u)
+                              (:none) false
+                              (:some digest)
+                                &= digest $ md5 password
+                          if matched?
+                            TimegrassSession :id (:id sess) :user-id
+                              Some $ :id u
+                              , :nickname (:nickname sess) :router (:router sess) :messages $ :messages sess
+                            add-session-msg sess op-id $ edn/cat $ [] "|Wrong password for " username
+                  update-sess db sid next-sess false
+          :examples $ []
+          :schema $ quote $ Fn TimegrassDb cr/CredentialsPair Number String (-> ApplyOutcome)
+        'apply-user-log-out $ %{} 'CodeEntry (:doc "|Clear authenticated user on session.")
+          :code $ quote $ defn apply-user-log-out (db sid)
+            match
+              &map:get (:sessions db) sid
+              (:none) (ApplyOutcome :db db :dirty false)
+              (:some sess)
+                let
+                    next-sess $ TimegrassSession :id (:id sess) :user-id None :nickname (:nickname sess) :router (:router sess) :messages $ :messages sess
+                  update-sess db sid next-sess false
+          :examples $ []
+          :schema $ quote $ Fn TimegrassDb Number (-> ApplyOutcome)
+        'apply-user-sign-up $ %{} 'CodeEntry
+          :doc "|Register a new TimegrassUser with calcit.std.pure/md5 digest."
+          :code $ quote $ defn apply-user-sign-up (db creds sid op-id)
+            match
+              &map:get (:sessions db) sid
+              (:none) (ApplyOutcome :db db :dirty false)
+              (:some sess)
+                let
+                    username $ :username creds
+                    password $ :password creds
+                  match
+                    find-user-by-name (:users db) username
+                    (:some _)
+                      update-sess db sid
+                        add-session-msg sess op-id $ edn/cat $ [] "|Name is taken: " username
+                        , false
+                    (:none)
+                      let
+                          new-user $ TimegrassUser :id op-id :name username :nickname (Some username) :avatar None :password
+                            Some $ md5 password
+                            , :tasks (empty-tasks) :notes $ {}
+                          next-sess $ TimegrassSession :id (:id sess) :user-id (Some op-id) :nickname (:nickname sess) :router (:router sess) :messages $ :messages sess
+                          next-db $ TimegrassDb :today (:today db) :users
+                            assoc (:users db) op-id new-user
+                            , :sessions $ assoc (:sessions db) sid next-sess
+                        ApplyOutcome :db next-db :dirty true
+          :examples $ []
+          :schema $ quote $ Fn TimegrassDb cr/CredentialsPair Number String (-> ApplyOutcome)
+        'apply-wire-op $ %{} 'CodeEntry
+          :doc "|Apply closed WireOp to TimegrassDb returning ApplyOutcome."
+          :code $ quote $ defn apply-wire-op (db op sid op-id op-time)
+            match op
+              (:today next-today)
+                ApplyOutcome :db
+                  TimegrassDb :today next-today :users (:users db) :sessions $ :sessions db
+                  , :dirty true
+              (:session/remove-message mid) (apply-session-remove-message db sid mid)
+              (:user/log-in creds) (apply-user-log-in db creds sid op-id)
+              (:user/sign-up creds) (apply-user-sign-up db creds sid op-id)
+              (:user/log-out) (apply-user-log-out db sid)
+              (:router/change r) (apply-router-change db sid r)
+              (:task/create-working text)
+                update-authed-user db sid $ fn (u)
+                  let
+                      ts $ :tasks u
+                      task $ TaskRecord :id op-id :text text :detail | :pending? false :created-time (Some op-time) :touched-time None :finished-time None :archived-time None
+                      next-ts $ UserTasks :working
+                        assoc (:working ts) op-id task
+                        , :pending (:pending ts) :finished $ :finished ts
+                    with-user-tasks u next-ts
+              (:task/remove-working tid)
+                update-authed-user db sid $ fn (u)
+                  let
+                      ts $ :tasks u
+                      next-ts $ UserTasks :working
+                        dissoc (:working ts) tid
+                        , :pending (:pending ts) :finished $ :finished ts
+                    with-user-tasks u next-ts
+              (:task/finish-working tid)
+                update-authed-user db sid $ fn (u)
+                  let
+                      ts $ :tasks u
+                    match
+                      &map:get (:working ts) tid
+                      (:none) u
+                      (:some t)
+                        let
+                            done-t $ TaskRecord :id (:id t) :text (:text t) :detail (:detail t) :pending? (:pending? t) :created-time (:created-time t) :touched-time (:touched-time t) :finished-time (Some op-time) :archived-time $ :archived-time t
+                            next-ts $ UserTasks :working
+                              dissoc (:working ts) tid
+                              , :pending (:pending ts) :finished $ assoc (:finished ts) tid done-t
+                          with-user-tasks u next-ts
+              (:task/update-working edit)
+                update-authed-user db sid $ fn (u)
+                  let
+                      ts $ :tasks u
+                      tid $ :id edit
+                    match
+                      &map:get (:working ts) tid
+                      (:none) u
+                      (:some t)
+                        let
+                            next-t $ TaskRecord :id (:id t) :text (:text edit) :detail (:detail t) :pending? (:pending? t) :created-time (:created-time t) :touched-time (:touched-time t) :finished-time (:finished-time t) :archived-time $ :archived-time t
+                            next-ts $ UserTasks :working
+                              assoc (:working ts) tid next-t
+                              , :pending (:pending ts) :finished $ :finished ts
+                          with-user-tasks u next-ts
+              (:task/touch-working tid)
+                update-authed-user db sid $ fn (u)
+                  let
+                      ts $ :tasks u
+                    match
+                      &map:get (:working ts) tid
+                      (:none) u
+                      (:some t)
+                        let
+                            next-t $ TaskRecord :id (:id t) :text (:text t) :detail (:detail t) :pending? (:pending? t) :created-time (:created-time t) :touched-time (Some op-time) :finished-time (:finished-time t) :archived-time $ :archived-time t
+                            next-ts $ UserTasks :working
+                              assoc (:working ts) tid next-t
+                              , :pending (:pending ts) :finished $ :finished ts
+                          with-user-tasks u next-ts
+              (:task/put-back tid)
+                update-authed-user db sid $ fn (u)
+                  let
+                      ts $ :tasks u
+                    match
+                      &map:get (:finished ts) tid
+                      (:none) u
+                      (:some t)
+                        let
+                            next-t $ TaskRecord :id (:id t) :text (:text t) :detail (:detail t) :pending? (:pending? t) :created-time (:created-time t) :touched-time (Some op-time) :finished-time (:finished-time t) :archived-time $ :archived-time t
+                            next-ts $ UserTasks :working
+                              assoc (:working ts) tid next-t
+                              , :pending (:pending ts) :finished $ dissoc (:finished ts) tid
+                          with-user-tasks u next-ts
+              (:task/pend tid)
+                update-authed-user db sid $ fn (u)
+                  let
+                      ts $ :tasks u
+                    match
+                      &map:get (:working ts) tid
+                      (:none) u
+                      (:some t)
+                        let
+                            next-t $ TaskRecord :id (:id t) :text (:text t) :detail (:detail t) :pending?
+                              not $ :pending? t
+                              , :created-time (:created-time t) :touched-time (:touched-time t) :finished-time (:finished-time t) :archived-time $ :archived-time t
+                            next-ts $ UserTasks :working
+                              assoc (:working ts) tid next-t
+                              , :pending (:pending ts) :finished $ :finished ts
+                          with-user-tasks u next-ts
+              (:note/add text)
+                update-authed-user db sid $ fn (u)
+                  let
+                      n $ NoteRecord :id op-id :text text :time op-time :updated-time None
+                    TimegrassUser :id (:id u) :name (:name u) :nickname (:nickname u) :avatar (:avatar u) :password (:password u) :tasks (:tasks u) :notes $ assoc (:notes u) op-id n
+              (:note/edit edit)
+                update-authed-user db sid $ fn (u)
+                  let
+                      nid $ :id edit
+                    match
+                      &map:get (:notes u) nid
+                      (:none) u
+                      (:some n)
+                        let
+                            next-n $ NoteRecord :id (:id n) :text (:text edit) :time (:time n) :updated-time $ :updated-time n
+                          TimegrassUser :id (:id u) :name (:name u) :nickname (:nickname u) :avatar (:avatar u) :password (:password u) :tasks (:tasks u) :notes $ assoc (:notes u) nid next-n
+              (:note/remove nid)
+                update-authed-user db sid $ fn (u)
+                  TimegrassUser :id (:id u) :name (:name u) :nickname (:nickname u) :avatar (:avatar u) :password (:password u) :tasks (:tasks u) :notes $ dissoc (:notes u) nid
+          :examples $ []
+          :schema $ quote $ Fn TimegrassDb WireOp Number String Number (-> ApplyOutcome)
+          :tests $ [] $ %{} 'TestEntry (:name |sign-up-task-note-and-snapshot-roundtrip)
+            :code $ quote $ do
+              let
+                  db0 $ :db $ apply-connect (empty-db) 1
+                  o1 $ apply-wire-op db0
+                    WireOp :user/sign-up $ cr/CredentialsPair :username |ada :password |secret
+                    , 1 |op-1 1700000000000
+                  db1 $ :db o1
+                  o2 $ apply-wire-op db1 (WireOp :task/create-working |Ship) 1 |op-2 1700000001000
+                  db2 $ :db o2
+                  o3 $ apply-wire-op db2 (WireOp :note/add |Note1) 1 |op-3 1700000002000
+                  db3 $ :db o3
+                  o4 $ apply-wire-op db3 (WireOp :today |2026-12-05) 1 |op-4 1700000003000
+                  db4 $ :db o4
+                  snap $ fmt-db-snapshot db4
+                assert= true $ :dirty o1
+                assert= true $ :dirty o2
+                assert= true $ :dirty o3
+                assert= true $ :dirty o4
+                match (parse-db-snapshot snap)
+                  (:err msg) (raise msg)
+                  (:ok restored)
+                    do
+                      assert= |2026-12-05 $ :today restored
+                      assert= 1 $ &map:count $ :users restored
+                      let
+                          u $ .unwrap $ &map:get (:users restored) |op-1
+                        assert= 1 $ &map:count $ :working (:tasks u)
+                        assert= 1 $ &map:count $ :notes u
+            :tags $ #{} :wasi-server
+        'apply-wire-op-db $ %{} 'CodeEntry
+          :doc "|Pure TimegrassDb reducer adapter for cumulo-reel.core/reel-reducer-pure."
+          :code $ quote $ defn apply-wire-op-db (db op sid op-id op-time)
+            :db $ apply-wire-op db op sid op-id op-time
+          :examples $ []
+          :schema $ quote $ Fn TimegrassDb WireOp Number String Number (-> TimegrassDb)
+        'civil->days $ %{} 'CodeEntry
+          :doc "|Convert proleptic Gregorian (y, m, d) to days since 1970-01-01."
+          :code $ quote $ defn civil->days (y m d)
+            let
+                adj-y $ if (&<= m 2) (&- y 1) y
+                era $ floor $ &/ adj-y 400
+                yoe $ &- adj-y $ &* era 400
+                adj-m $ &+ m $ if (&> m 2) -3 9
+                doy $ &-
+                  &+
+                    floor $ &/
+                      &+ (&* 153 adj-m) 2
+                      , 5
+                    , d
+                  , 1
+                doe $ &-
+                  &+ (&* yoe 365)
+                    &+
+                      floor $ &/ yoe 4
+                      , doy
+                  floor $ &/ yoe 100
+              &-
+                &+ (&* era 146097) doe
+                , 719468
+          :examples $ []
+          :schema $ quote $ Fn Number Number Number (-> Number)
+        'empty-db $ %{} 'CodeEntry (:doc "|Construct empty TimegrassDb.")
+          :code $ quote $ defn empty-db ()
+            TimegrassDb :today | :users ({}) :sessions $ {}
+          :examples $ []
+          :schema $ quote $ Fn (-> TimegrassDb)
+        'empty-session $ %{} 'CodeEntry (:doc "|Construct initial TimegrassSession.")
+          :code $ quote $ defn empty-session (sid)
+            TimegrassSession :id sid :user-id None :nickname None :router (TimegrassRoute :home) :messages $ {}
+          :examples $ []
+          :schema $ quote $ Fn Number (-> TimegrassSession)
+        'empty-tasks $ %{} 'CodeEntry (:doc "|Construct empty UserTasks buckets.")
+          :code $ quote $ defn empty-tasks ()
+            UserTasks :working ({}) :pending ({}) :finished $ {}
+          :examples $ []
+          :schema $ quote $ Fn (-> UserTasks)
+        'find-user-by-name $ %{} 'CodeEntry (:doc "|Find TimegrassUser matching username.")
+          :code $ quote $ defn find-user-by-name (users username)
+            &map:fold-kv users None $ fn (acc _k u)
+              match acc
+                (:some _) acc
+                (:none)
+                  if
+                    &= (:name u) username
+                    Some u
+                    , None
+          :examples $ []
+          :schema $ quote $ Fn (Map String TimegrassUser) String
+            -> $ Option TimegrassUser
+        'fmt-db-snapshot $ %{} 'CodeEntry
+          :doc "|Format TimegrassDb into storage.cirru plain {} Cirru EDN."
+          :code $ quote $ defn fmt-db-snapshot (db)
+            let
+                users-entries $ &map:fold-kv (:users db) ([])
+                  fn (acc k u)
+                    append acc $ edn/cat $ [] "|(" (edn/fmt-str k) "| " (fmt-user-record u) "|)"
+              edn/fmt-map-entries $ []
+                edn/cat $ [] "|(:today "
+                  edn/fmt-str $ :today db
+                  , "|)"
+                edn/cat $ [] "|(:users " (fmt-nested-map users-entries) "|)"
+                , "|(:sessions ({}))"
+          :examples $ []
+          :schema $ quote $ Fn TimegrassDb (-> String)
+        'fmt-nested-map $ %{} 'CodeEntry
+          :doc "|Format nested Cirru EDN map entries with outer parentheses."
+          :code $ quote $ defn fmt-nested-map (entries)
+            if
+              &= (&list:count entries) 0
+              , "|({})" $ edn/cat $ [] "|({} " (diff/join-spaces entries) "|)"
+          :examples $ []
+          :schema $ quote $ Fn (List String) (-> String)
+        'fmt-note $ %{} 'CodeEntry
+          :doc "|Format NoteRecord as nested plain {} Cirru EDN map."
+          :code $ quote $ defn fmt-note (n)
+            let
+                base $ []
+                  edn/cat $ [] "|(:id "
+                    edn/fmt-str $ :id n
+                    , "|)"
+                  edn/cat $ [] "|(:text "
+                    edn/fmt-str $ :text n
+                    , "|)"
+                  edn/cat $ [] "|(:time "
+                    edn/fmt-num $ :time n
+                    , "|)"
+              fmt-nested-map $ append-opt-num-entry base |updated-time $ :updated-time n
+          :examples $ []
+          :schema $ quote $ Fn NoteRecord (-> String)
+        'fmt-notes-map $ %{} 'CodeEntry
+          :doc "|Format Map String NoteRecord as nested plain {} Cirru EDN map."
+          :code $ quote $ defn fmt-notes-map (m)
+            fmt-nested-map $ &map:fold-kv m ([])
+              fn (acc k n)
+                append acc $ edn/cat $ [] "|(" (edn/fmt-str k) "| " (fmt-note n) "|)"
+          :examples $ []
+          :schema $ quote $ Fn (Map String NoteRecord) (-> String)
+        'fmt-task $ %{} 'CodeEntry
+          :doc "|Format TaskRecord as nested plain {} Cirru EDN map."
+          :code $ quote $ defn fmt-task (t)
+            let
+                base $ []
+                  edn/cat $ [] "|(:id "
+                    edn/fmt-str $ :id t
+                    , "|)"
+                  edn/cat $ [] "|(:text "
+                    edn/fmt-str $ :text t
+                    , "|)"
+                  edn/cat $ [] "|(:detail "
+                    edn/fmt-str $ :detail t
+                    , "|)"
+                  edn/cat $ [] "|(:pending? "
+                    edn/fmt-bool $ :pending? t
+                    , "|)"
+                with-ct $ append-opt-num-entry base |created-time $ :created-time t
+                with-tt $ append-opt-num-entry with-ct |touched-time $ :touched-time t
+                with-ft $ append-opt-num-entry with-tt |finished-time $ :finished-time t
+                with-at $ append-opt-num-entry with-ft |archived-time $ :archived-time t
+              fmt-nested-map with-at
+          :examples $ []
+          :schema $ quote $ Fn TaskRecord (-> String)
+        'fmt-tasks-map $ %{} 'CodeEntry
+          :doc "|Format Map String TaskRecord as nested plain {} Cirru EDN map."
+          :code $ quote $ defn fmt-tasks-map (m)
+            fmt-nested-map $ &map:fold-kv m ([])
+              fn (acc k t)
+                append acc $ edn/cat $ [] "|(" (edn/fmt-str k) "| " (fmt-task t) "|)"
+          :examples $ []
+          :schema $ quote $ Fn (Map String TaskRecord) (-> String)
+        'fmt-user-record $ %{} 'CodeEntry
+          :doc "|Format TimegrassUser as nested plain {} Cirru EDN map."
+          :code $ quote $ defn fmt-user-record (u)
+            let
+                base $ []
+                  edn/cat $ [] "|(:id "
+                    edn/fmt-str $ :id u
+                    , "|)"
+                  edn/cat $ [] "|(:name "
+                    edn/fmt-str $ :name u
+                    , "|)"
+                  edn/cat $ [] "|(:notes "
+                    fmt-notes-map $ :notes u
+                    , "|)"
+                  edn/cat $ [] "|(:tasks "
+                    fmt-user-tasks $ :tasks u
+                    , "|)"
+                with-nn $ append-opt-str-entry base |nickname $ :nickname u
+                with-av $ append-opt-str-entry with-nn |avatar $ :avatar u
+                with-pw $ append-opt-str-entry with-av |password $ :password u
+              fmt-nested-map with-pw
+          :examples $ []
+          :schema $ quote $ Fn TimegrassUser (-> String)
+        'fmt-user-tasks $ %{} 'CodeEntry
+          :doc "|Format UserTasks buckets as nested plain {} Cirru EDN map."
+          :code $ quote $ defn fmt-user-tasks (tasks)
+            fmt-nested-map $ []
+              edn/cat $ [] "|(:working "
+                fmt-tasks-map $ :working tasks
+                , "|)"
+              edn/cat $ [] "|(:pending "
+                fmt-tasks-map $ :pending tasks
+                , "|)"
+              edn/cat $ [] "|(:finished "
+                fmt-tasks-map $ :finished tasks
+                , "|)"
+          :examples $ []
+          :schema $ quote $ Fn UserTasks (-> String)
+        'format-patch-frame $ %{} 'CodeEntry (:doc "|Format Timegrass ServerMessage :patch frame.")
+          :code $ quote $ defn format-patch-frame (base-rev rev changes)
+            edn/cat $ [] "|:: :patch " (edn/fmt-num base-rev) "| " (edn/fmt-num rev) "| $ [] " $ diff/join-spaces
+              diff/fmt-change-list changes 0 (&list:count changes) ([])
+          :examples $ []
+          :schema $ quote $ Fn Number Number (List diff/TwigChange) (-> String)
+        'format-snapshot-frame $ %{} 'CodeEntry (:doc "|Format Timegrass ServerMessage :snapshot frame.")
+          :code $ quote $ defn format-snapshot-frame (rev view)
+            edn/cat $ [] "|:: :snapshot " (edn/fmt-num rev) "| " $ diff/fmt-twig-val view
+          :examples $ []
+          :schema $ quote $ Fn Number diff/TwigVal (-> String)
+        'ms->year-month $ %{} 'CodeEntry
+          :doc "|Extract UTC Gregorian year and 1-based month from epoch milliseconds."
+          :code $ quote $ defn ms->year-month (ms)
+            let
+                days $ floor $ &/ ms 86400000
+                z $ &+ days 719468
+                era $ floor $ &/ z 146097
+                doe $ &- z $ &* era 146097
+                yoe $ floor $ &/
+                  &+
+                    &-
+                      &- doe $ floor $ &/ doe 1460
+                      floor $ &/ doe 146096
+                    floor $ &/ doe 36524
+                  , 365
+                y $ &+ yoe $ &* era 400
+                doy $ &- doe $ &-
+                  &+ (&* 365 yoe)
+                    floor $ &/ yoe 4
+                  floor $ &/ yoe 100
+                mp $ floor $ &/
+                  &+ (&* 5 doy) 2
+                  , 153
+                m $ &+ mp $ if (&< mp 10) 3 -9
+                year $ &+ y $ if (&<= m 2) 1 0
+              YearMonth :year year :month m
+          :examples $ []
+          :schema $ quote $ Fn Number (-> YearMonth)
+        'opt-num-field $ %{} 'CodeEntry
+          :doc "|Decode optional nullable Number field from EdnNode :map."
+          :code $ quote $ defn opt-num-field (doc map-idx key-tag)
+            match (edn/map-get-tag doc map-idx key-tag)
+              (:none) (Result :ok None)
+              (:some v-idx)
+                match (edn/node-at doc v-idx)
+                  (:nil) (Result :ok None)
+                  _ $ match (edn/as-number doc v-idx)
+                    (:err msg) (Result :err msg)
+                    (:ok n)
+                      Result :ok $ Some n
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc Number String
+            -> $ Result (Option Number) String
+        'opt-str-field $ %{} 'CodeEntry
+          :doc "|Decode optional nullable String field from EdnNode :map."
+          :code $ quote $ defn opt-str-field (doc map-idx key-tag)
+            match (edn/map-get-tag doc map-idx key-tag)
+              (:none) (Result :ok None)
+              (:some v-idx) (edn/as-opt-string doc v-idx)
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc Number String
+            -> $ Result (Option String) String
+        'parse-client-msg $ %{} 'CodeEntry
+          :doc "|Parse incoming ws-edn client frame into closed ClientMsg."
+          :code $ quote $ defn parse-client-msg (payload)
+            match (edn/parse-cirru-edn-doc payload)
+              (:err msg) (Result :err msg)
+              (:ok doc)
+                let
+                    root $ :root doc
+                  match (edn/as-tuple doc root)
+                    (:err msg) (Result :err msg)
+                    (:ok items)
+                      if
+                        &= (&list:count items) 0
+                        Result :err "|Empty client message tuple"
+                        match
+                          edn/as-tag doc $ &list:nth items 0
+                          (:err msg) (Result :err msg)
+                          (:ok tag-name)
+                            let
+                                has-arg? $ &> (&list:count items) 1
+                                arg-idx $ if has-arg? (&list:nth items 1) 0
+                              cond
+                                  = tag-name |sync/active
+                                  if (not has-arg?) (Result :err "|Missing sync/active revision")
+                                    match (edn/as-number doc arg-idx)
+                                      (:err msg) (Result :err msg)
+                                      (:ok rev)
+                                        Result :ok $ ClientMsg :sync/active rev
+                                (= tag-name |sync/heartbeat)
+                                  if (not has-arg?) (Result :err "|Missing sync/heartbeat revision")
+                                    match (edn/as-number doc arg-idx)
+                                      (:err msg) (Result :err msg)
+                                      (:ok rev)
+                                        Result :ok $ ClientMsg :sync/heartbeat rev
+                                (= tag-name |sync/idle)
+                                  if (not has-arg?) (Result :err "|Missing sync/idle revision")
+                                    match (edn/as-number doc arg-idx)
+                                      (:err msg) (Result :err msg)
+                                      (:ok rev)
+                                        Result :ok $ ClientMsg :sync/idle rev
+                                (= tag-name |sync/resume)
+                                  if (not has-arg?) (Result :err "|Missing sync/resume revision")
+                                    match (edn/as-number doc arg-idx)
+                                      (:err msg) (Result :err msg)
+                                      (:ok rev)
+                                        Result :ok $ ClientMsg :sync/resume rev
+                                (= tag-name |sync/ack)
+                                  if (not has-arg?) (Result :err "|Missing sync/ack revision")
+                                    match (edn/as-number doc arg-idx)
+                                      (:err msg) (Result :err msg)
+                                      (:ok rev)
+                                        Result :ok $ ClientMsg :sync/ack rev
+                                (= tag-name |dispatch)
+                                  if (not has-arg?) (Result :err "|Missing :dispatch operation")
+                                    match (parse-wire-op-tuple doc arg-idx)
+                                      (:err msg) (Result :err msg)
+                                      (:ok rop)
+                                        Result :ok $ ClientMsg :dispatch rop
+                                (= tag-name |effect/ping)
+                                  Result :ok $ ClientMsg :ping
+                                true $ match (parse-wire-op-tuple doc root)
+                                  (:err msg) (Result :err msg)
+                                  (:ok rop)
+                                    Result :ok $ ClientMsg :dispatch rop
+          :examples $ []
+          :schema $ quote $ Fn String
+            -> $ Result ClientMsg String
+          :tests $ [] $ %{} 'TestEntry (:name |parse-timegrass-client-envelopes)
+            :code $ quote $ do
+              assert=
+                Result :ok $ ClientMsg :sync/ack 3
+                parse-client-msg "|:: :sync/ack 3"
+              assert=
+                Result :ok $ ClientMsg :sync/heartbeat 5
+                parse-client-msg "|:: :sync/heartbeat 5"
+              assert=
+                Result :ok $ ClientMsg :dispatch $ reel/ReelOp :domain (WireOp :task/create-working |Ship)
+                parse-client-msg "|:: :dispatch $ :: :task/create-working |Ship"
+              assert=
+                Result :ok $ ClientMsg :dispatch $ reel/ReelOp :domain
+                  WireOp :user/sign-up $ cr/CredentialsPair :username |ada :password |pw
+                parse-client-msg "|:: :dispatch $ :: :user/sign-up $ [] |ada |pw"
+              assert= (Result :err "|Unknown op: :weird/op") (parse-client-msg "|:: :dispatch $ :: :weird/op")
+            :tags $ #{} :wasi-server
+        'parse-credentials-pair $ %{} 'CodeEntry (:doc "|Decode [username password] pair.")
+          :code $ quote $ defn parse-credentials-pair (doc idx)
+            match (edn/as-vec doc idx)
+              (:err msg) (Result :err msg)
+              (:ok items)
+                if
+                  &< (&list:count items) 2
+                  Result :err "|Expected [username password]"
+                  match
+                    edn/as-string doc $ &list:nth items 0
+                    (:err msg) (Result :err msg)
+                    (:ok username)
+                      match
+                        edn/as-string doc $ &list:nth items 1
+                        (:err msg) (Result :err msg)
+                        (:ok password)
+                          Result :ok $ cr/CredentialsPair :username username :password password
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc Number
+            -> $ Result cr/CredentialsPair String
+        'parse-db-snapshot $ %{} 'CodeEntry
+          :doc "|Parse storage.cirru Cirru EDN into closed TimegrassDb."
+          :code $ quote $ defn parse-db-snapshot (edn-text)
+            if (&= edn-text |)
+              Result :ok $ empty-db
+              match (edn/parse-cirru-edn-doc edn-text)
+                (:err msg) (Result :err msg)
+                (:ok doc)
+                  let
+                      root $ :root doc
+                      today-res $ match (opt-str-field doc root |today)
+                        (:err msg) (Result :err msg)
+                        (:ok t?)
+                          Result :ok $ .unwrap-or t? |
+                      users-res $ match (edn/map-get-tag doc root |users)
+                        (:none)
+                          Result :ok $ {}
+                        (:some u-idx)
+                          match (edn/map-pairs doc u-idx)
+                            (:err msg) (Result :err msg)
+                            (:ok pairs)
+                              parse-users-loop doc pairs 0 (&list:count pairs) ({})
+                    match today-res
+                      (:err msg) (Result :err msg)
+                      (:ok today)
+                        match users-res
+                          (:err msg) (Result :err msg)
+                          (:ok users)
+                            Result :ok $ TimegrassDb :today today :users users :sessions $ {}
+          :examples $ []
+          :schema $ quote $ Fn String
+            -> $ Result TimegrassDb String
+        'parse-int-slice $ %{} 'CodeEntry (:doc "|Parse fixed-width integer substring safely.")
+          :code $ quote $ defn parse-int-slice (s start len fallback)
+            if
+              &< (&str:count s) (&+ start len)
+              , fallback $ match
+                parse-float $ &str:slice s start $ &+ start len
+                (:ok n) (floor n)
+                (:err _) fallback
+          :examples $ []
+          :schema $ quote $ Fn String Number Number Number (-> Number)
+        'parse-iso-ms $ %{} 'CodeEntry
+          :doc "|Parse ISO date/timestamp string into UTC epoch milliseconds without host date FFI."
+          :code $ quote $ defn parse-iso-ms (s)
+            let
+                y $ parse-int-slice s 0 4 1970
+                m $ parse-int-slice s 5 2 1
+                d $ parse-int-slice s 8 2 1
+                hh $ parse-int-slice s 11 2 0
+                mm $ parse-int-slice s 14 2 0
+                ss $ parse-int-slice s 17 2 0
+                tz-ms $ parse-tz-offset-ms s
+                days $ civil->days y m d
+                sec-ms $ &*
+                  &+ (&* hh 3600)
+                    &+ (&* mm 60) ss
+                  , 1000
+              &-
+                &+ (&* days 86400000) sec-ms
+                , tz-ms
+          :examples $ []
+          :schema $ quote $ Fn String (-> Number)
+        'parse-note-record $ %{} 'CodeEntry (:doc "|Decode persisted NoteRecord.")
+          :code $ quote $ defn parse-note-record (doc idx fallback-id)
+            match (req-str-field doc idx |text |note)
+              (:err msg) (Result :err msg)
+              (:ok text)
+                match (req-num-field doc idx |time |note)
+                  (:err msg) (Result :err msg)
+                  (:ok t)
+                    let
+                        id-res $ match (opt-str-field doc idx |id)
+                          (:err msg) (Result :err msg)
+                          (:ok opt-id)
+                            Result :ok $ .unwrap-or opt-id fallback-id
+                      match id-res
+                        (:err msg) (Result :err msg)
+                        (:ok nid)
+                          match (opt-num-field doc idx |updated-time)
+                            (:err msg) (Result :err msg)
+                            (:ok ut?)
+                              Result :ok $ NoteRecord :id nid :text text :time t :updated-time ut?
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc Number String
+            -> $ Result NoteRecord String
+        'parse-notes-loop $ %{} 'CodeEntry (:doc "|Decode Map String NoteRecord recursively.")
+          :code $ quote $ defn parse-notes-loop (doc pairs pos n acc)
+            if (&>= pos n) (Result :ok acc)
+              let
+                  p $ &list:nth pairs pos
+                match
+                  edn/as-string doc $ :key p
+                  (:err msg) (Result :err msg)
+                  (:ok k)
+                    match
+                      parse-note-record doc (:val p) k
+                      (:err msg) (Result :err msg)
+                      (:ok rec)
+                        parse-notes-loop doc pairs (&+ pos 1) n $ assoc acc k rec
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc (List edn/EdnMapPair) Number Number (Map String NoteRecord)
+            -> $ Result (Map String NoteRecord) String
+        'parse-notes-map $ %{} 'CodeEntry (:doc "|Decode user :notes map.")
+          :code $ quote $ defn parse-notes-map (doc user-idx)
+            match (edn/map-get-tag doc user-idx |notes)
+              (:none)
+                Result :ok $ {}
+              (:some n-idx)
+                match (edn/node-at doc n-idx)
+                  (:nil)
+                    Result :ok $ {}
+                  _ $ match (edn/map-pairs doc n-idx)
+                    (:err msg) (Result :err msg)
+                    (:ok pairs)
+                      parse-notes-loop doc pairs 0 (&list:count pairs) ({})
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc Number
+            -> $ Result (Map String NoteRecord) String
+        'parse-remove-message-id $ %{} 'CodeEntry (:doc "|Decode message id from String or {:id String}.")
+          :code $ quote $ defn parse-remove-message-id (doc idx)
+            match (edn/node-at doc idx)
+              (:string s) (Result :ok s)
+              (:map _) (req-str-field doc idx |id |session/remove-message)
+              _ $ Result :err "|Expected message id string or map"
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc Number
+            -> $ Result String String
+        'parse-route $ %{} 'CodeEntry (:doc "|Decode TimegrassRoute from tuple or legacy map.")
+          :code $ quote $ defn parse-route (doc idx)
+            let
+                node $ edn/node-at doc idx
+              match node
+                (:tuple items)
+                  if
+                    &= (&list:count items) 0
+                    Result :err "|Empty route tuple"
+                    match
+                      edn/as-tag doc $ &list:nth items 0
+                      (:err msg) (Result :err msg)
+                      (:ok rname)
+                        cond
+                            = rname |home
+                            Result :ok $ TimegrassRoute :home
+                          (= rname |profile)
+                            Result :ok $ TimegrassRoute :profile
+                          (= rname |history)
+                            if
+                              &< (&list:count items) 2
+                              Result :err "|Expected history route data"
+                              let
+                                  d-idx $ &list:nth items 1
+                                match (req-num-field doc d-idx |year |history-route)
+                                  (:err msg) (Result :err msg)
+                                  (:ok y)
+                                    match (req-num-field doc d-idx |week |history-route)
+                                      (:err msg) (Result :err msg)
+                                      (:ok w)
+                                        match (req-str-field doc d-idx |start |history-route)
+                                          (:err msg) (Result :err msg)
+                                          (:ok s)
+                                            match (req-str-field doc d-idx |end |history-route)
+                                              (:err msg) (Result :err msg)
+                                              (:ok e)
+                                                let
+                                                    hr $ HistoryRoute :year y :week w :start s :end e
+                                                  Result :ok $ TimegrassRoute :history hr
+                          (= rname |notes)
+                            if
+                              &< (&list:count items) 2
+                              Result :err "|Expected notes route data"
+                              let
+                                  d-idx $ &list:nth items 1
+                                match (req-num-field doc d-idx |year |notes-route)
+                                  (:err msg) (Result :err msg)
+                                  (:ok y)
+                                    match (req-num-field doc d-idx |month |notes-route)
+                                      (:err msg) (Result :err msg)
+                                      (:ok m)
+                                        Result :ok $ TimegrassRoute :notes $ NotesRoute :year y :month m
+                          true $ Result :err $ edn/cat ([] "|Unknown route tag :" rname)
+                (:map _)
+                  match (edn/map-get-tag doc idx |name)
+                    (:none)
+                      Result :ok $ TimegrassRoute :home
+                    (:some n-idx)
+                      match (edn/as-tag doc n-idx)
+                        (:err msg) (Result :err msg)
+                        (:ok rname)
+                          cond
+                              = rname |home
+                              Result :ok $ TimegrassRoute :home
+                            (= rname |profile)
+                              Result :ok $ TimegrassRoute :profile
+                            (= rname |history)
+                              match (edn/map-get-tag doc idx |data)
+                                (:none) (Result :err "|Missing history :data")
+                                (:some d-idx)
+                                  match (req-num-field doc d-idx |year |history-route)
+                                    (:err msg) (Result :err msg)
+                                    (:ok y)
+                                      match (req-num-field doc d-idx |week |history-route)
+                                        (:err msg) (Result :err msg)
+                                        (:ok w)
+                                          match (req-str-field doc d-idx |start |history-route)
+                                            (:err msg) (Result :err msg)
+                                            (:ok s)
+                                              match (req-str-field doc d-idx |end |history-route)
+                                                (:err msg) (Result :err msg)
+                                                (:ok e)
+                                                  let
+                                                      hr $ HistoryRoute :year y :week w :start s :end e
+                                                    Result :ok $ TimegrassRoute :history hr
+                            (= rname |notes)
+                              match (edn/map-get-tag doc idx |data)
+                                (:none) (Result :err "|Missing notes :data")
+                                (:some d-idx)
+                                  match (req-num-field doc d-idx |year |notes-route)
+                                    (:err msg) (Result :err msg)
+                                    (:ok y)
+                                      match (req-num-field doc d-idx |month |notes-route)
+                                        (:err msg) (Result :err msg)
+                                        (:ok m)
+                                          Result :ok $ TimegrassRoute :notes $ NotesRoute :year y :month m
+                            true $ Result :err $ edn/cat ([] "|Unknown route tag :" rname)
+                _ $ Result :err "|Expected route tuple or map"
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc Number
+            -> $ Result TimegrassRoute String
+        'parse-task-bucket $ %{} 'CodeEntry (:doc "|Decode one task bucket map from :tasks.")
+          :code $ quote $ defn parse-task-bucket (doc parent-idx key-tag)
+            match (edn/map-get-tag doc parent-idx key-tag)
+              (:none)
+                Result :ok $ {}
+              (:some b-idx)
+                match (edn/node-at doc b-idx)
+                  (:nil)
+                    Result :ok $ {}
+                  _ $ match (edn/map-pairs doc b-idx)
+                    (:err msg) (Result :err msg)
+                    (:ok pairs)
+                      parse-tasks-loop doc pairs 0 (&list:count pairs) ({})
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc Number String
+            -> $ Result (Map String TaskRecord) String
+        'parse-task-record $ %{} 'CodeEntry (:doc "|Decode persisted TaskRecord.")
+          :code $ quote $ defn parse-task-record (doc idx fallback-id)
+            match (req-str-field doc idx |text |task)
+              (:err msg) (Result :err msg)
+              (:ok text)
+                let
+                    id-res $ match (opt-str-field doc idx |id)
+                      (:err msg) (Result :err msg)
+                      (:ok opt-id)
+                        Result :ok $ .unwrap-or opt-id fallback-id
+                    detail-res $ match (opt-str-field doc idx |detail)
+                      (:err msg) (Result :err msg)
+                      (:ok opt-d)
+                        Result :ok $ .unwrap-or opt-d |
+                    pending? $ match (edn/map-get-tag doc idx |pending?)
+                      (:none) false
+                      (:some p-idx)
+                        match (edn/as-bool doc p-idx)
+                          (:ok b) b
+                          (:err _) false
+                  match id-res
+                    (:err msg) (Result :err msg)
+                    (:ok tid)
+                      match detail-res
+                        (:err msg) (Result :err msg)
+                        (:ok detail)
+                          match (opt-num-field doc idx |created-time)
+                            (:err msg) (Result :err msg)
+                            (:ok ct?)
+                              match (opt-num-field doc idx |touched-time)
+                                (:err msg) (Result :err msg)
+                                (:ok tt?)
+                                  match (opt-num-field doc idx |finished-time)
+                                    (:err msg) (Result :err msg)
+                                    (:ok ft?)
+                                      match (opt-num-field doc idx |archived-time)
+                                        (:err msg) (Result :err msg)
+                                        (:ok at?)
+                                          Result :ok $ TaskRecord :id tid :text text :detail detail :pending? pending? :created-time ct? :touched-time tt? :finished-time ft? :archived-time at?
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc Number String
+            -> $ Result TaskRecord String
+        'parse-tasks-loop $ %{} 'CodeEntry (:doc "|Decode Map String TaskRecord recursively.")
+          :code $ quote $ defn parse-tasks-loop (doc pairs pos n acc)
+            if (&>= pos n) (Result :ok acc)
+              let
+                  p $ &list:nth pairs pos
+                match
+                  edn/as-string doc $ :key p
+                  (:err msg) (Result :err msg)
+                  (:ok k)
+                    match
+                      parse-task-record doc (:val p) k
+                      (:err msg) (Result :err msg)
+                      (:ok rec)
+                        parse-tasks-loop doc pairs (&+ pos 1) n $ assoc acc k rec
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc (List edn/EdnMapPair) Number Number (Map String TaskRecord)
+            -> $ Result (Map String TaskRecord) String
+        'parse-text-edit $ %{} 'CodeEntry (:doc "|Decode {:id String :text String} edit payload.")
+          :code $ quote $ defn parse-text-edit (doc idx label)
+            match (req-str-field doc idx |id label)
+              (:err msg) (Result :err msg)
+              (:ok id-val)
+                match (req-str-field doc idx |text label)
+                  (:err msg) (Result :err msg)
+                  (:ok txt)
+                    Result :ok $ TaskEdit :id id-val :text txt
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc Number String
+            -> $ Result TaskEdit String
+        'parse-tz-offset-ms $ %{} 'CodeEntry
+          :doc "|Parse trailing timezone offset (+HH:MM / -HH:MM) into milliseconds."
+          :code $ quote $ defn parse-tz-offset-ms (s)
+            let
+                n $ &str:count s
+                idx-plus $ &str:find-index s |+
+                idx-minus $ if (&> n 10)
+                  &str:find-index (&str:slice s 10 n) |-
+                  , -1
+                sign $ cond
+                    &>= idx-plus 0
+                    , 1
+                  (&>= idx-minus 0) -1
+                  true 0
+                off-start $ cond
+                    &>= idx-plus 0
+                    &+ idx-plus 1
+                  (&>= idx-minus 0)
+                    &+ 10 $ &+ idx-minus 1
+                  true -1
+              if
+                or (&= sign 0) (&< off-start 0)
+                , 0 $ let
+                    hh $ parse-int-slice s off-start 2 0
+                    colon-pos $ &+ off-start 2
+                    has-colon? $ if (&< colon-pos n)
+                      match (&str:nth s colon-pos)
+                        (:some ch) (&= ch |:)
+                        (:none) false
+                      , false
+                    mm $ if has-colon?
+                      parse-int-slice s (&+ colon-pos 1) 2 0
+                      parse-int-slice s colon-pos 2 0
+                  &* sign $ &*
+                    &+ (&* hh 60) mm
+                    , 60000
+          :examples $ []
+          :schema $ quote $ Fn String (-> Number)
+        'parse-user-record $ %{} 'CodeEntry (:doc "|Decode persisted TimegrassUser.")
+          :code $ quote $ defn parse-user-record (doc idx fallback-id)
+            match (req-str-field doc idx |name |user)
+              (:err msg) (Result :err msg)
+              (:ok uname)
+                let
+                    uid-res $ match (opt-str-field doc idx |id)
+                      (:err msg) (Result :err msg)
+                      (:ok opt-id)
+                        Result :ok $ .unwrap-or opt-id fallback-id
+                  match uid-res
+                    (:err msg) (Result :err msg)
+                    (:ok uid)
+                      match (opt-str-field doc idx |nickname)
+                        (:err msg) (Result :err msg)
+                        (:ok nickname?)
+                          match (opt-str-field doc idx |avatar)
+                            (:err msg) (Result :err msg)
+                            (:ok avatar?)
+                              match (opt-str-field doc idx |password)
+                                (:err msg) (Result :err msg)
+                                (:ok password?)
+                                  match (parse-user-tasks doc idx)
+                                    (:err msg) (Result :err msg)
+                                    (:ok tasks)
+                                      match (parse-notes-map doc idx)
+                                        (:err msg) (Result :err msg)
+                                        (:ok notes)
+                                          Result :ok $ TimegrassUser :id uid :name uname :nickname nickname? :avatar avatar? :password password? :tasks tasks :notes notes
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc Number String
+            -> $ Result TimegrassUser String
+        'parse-user-tasks $ %{} 'CodeEntry (:doc "|Decode UserTasks from persisted user map.")
+          :code $ quote $ defn parse-user-tasks (doc user-idx)
+            match (edn/map-get-tag doc user-idx |tasks)
+              (:none)
+                Result :ok $ empty-tasks
+              (:some t-idx)
+                match (edn/node-at doc t-idx)
+                  (:nil)
+                    Result :ok $ empty-tasks
+                  _ $ match (parse-task-bucket doc t-idx |working)
+                    (:err msg) (Result :err msg)
+                    (:ok w)
+                      match (parse-task-bucket doc t-idx |pending)
+                        (:err msg) (Result :err msg)
+                        (:ok p)
+                          match (parse-task-bucket doc t-idx |finished)
+                            (:err msg) (Result :err msg)
+                            (:ok f)
+                              Result :ok $ UserTasks :working w :pending p :finished f
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc Number
+            -> $ Result UserTasks String
+        'parse-users-loop $ %{} 'CodeEntry (:doc "|Decode Map String TimegrassUser recursively.")
+          :code $ quote $ defn parse-users-loop (doc pairs pos n acc)
+            if (&>= pos n) (Result :ok acc)
+              let
+                  p $ &list:nth pairs pos
+                match
+                  edn/as-string doc $ :key p
+                  (:err msg) (Result :err msg)
+                  (:ok k)
+                    match
+                      parse-user-record doc (:val p) k
+                      (:err msg) (Result :err msg)
+                      (:ok u)
+                        parse-users-loop doc pairs (&+ pos 1) n $ assoc acc k u
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc (List edn/EdnMapPair) Number Number (Map String TimegrassUser)
+            -> $ Result (Map String TimegrassUser) String
+        'parse-wire-op-tuple $ %{} 'CodeEntry
+          :doc "|Decode inner Timegrass Op tuple into cumulo-reel.core/ReelOp WireOp."
+          :code $ quote $ defn parse-wire-op-tuple (doc op-idx)
+            match (edn/as-tuple doc op-idx)
+              (:err msg) (Result :err msg)
+              (:ok items)
+                if
+                  &= (&list:count items) 0
+                  Result :err "|Empty op tuple"
+                  match
+                    edn/as-tag doc $ &list:nth items 0
+                    (:err msg) (Result :err msg)
+                    (:ok op-name)
+                      let
+                          has-arg? $ &> (&list:count items) 1
+                          arg-idx $ if has-arg? (&list:nth items 1) 0
+                        cond
+                            = op-name |today
+                            if (not has-arg?) (Result :err "|Missing today payload")
+                              match (edn/as-string doc arg-idx)
+                                (:err msg) (Result :err msg)
+                                (:ok s)
+                                  Result :ok $ reel/ReelOp :domain $ WireOp :today s
+                          (= op-name |session/remove-message)
+                            if (not has-arg?) (Result :err "|Missing message id")
+                              match (parse-remove-message-id doc arg-idx)
+                                (:err msg) (Result :err msg)
+                                (:ok mid)
+                                  Result :ok $ reel/ReelOp :domain $ WireOp :session/remove-message mid
+                          (= op-name |user/log-in)
+                            if (not has-arg?) (Result :err "|Missing credentials")
+                              match (parse-credentials-pair doc arg-idx)
+                                (:err msg) (Result :err msg)
+                                (:ok c)
+                                  Result :ok $ reel/ReelOp :domain $ WireOp :user/log-in c
+                          (= op-name |user/sign-up)
+                            if (not has-arg?) (Result :err "|Missing credentials")
+                              match (parse-credentials-pair doc arg-idx)
+                                (:err msg) (Result :err msg)
+                                (:ok c)
+                                  Result :ok $ reel/ReelOp :domain $ WireOp :user/sign-up c
+                          (= op-name |user/log-out)
+                            Result :ok $ reel/ReelOp :domain $ WireOp :user/log-out
+                          (= op-name |router/change)
+                            if (not has-arg?) (Result :err "|Missing router payload")
+                              match (parse-route doc arg-idx)
+                                (:err msg) (Result :err msg)
+                                (:ok r)
+                                  Result :ok $ reel/ReelOp :domain $ WireOp :router/change r
+                          (= op-name |task/create-working)
+                            if (not has-arg?) (Result :err "|Missing task text")
+                              match (edn/as-string doc arg-idx)
+                                (:err msg) (Result :err msg)
+                                (:ok t)
+                                  Result :ok $ reel/ReelOp :domain $ WireOp :task/create-working t
+                          (= op-name |task/remove-working)
+                            if (not has-arg?) (Result :err "|Missing task id")
+                              match (edn/as-string doc arg-idx)
+                                (:err msg) (Result :err msg)
+                                (:ok tid)
+                                  Result :ok $ reel/ReelOp :domain $ WireOp :task/remove-working tid
+                          (= op-name |task/finish-working)
+                            if (not has-arg?) (Result :err "|Missing task id")
+                              match (edn/as-string doc arg-idx)
+                                (:err msg) (Result :err msg)
+                                (:ok tid)
+                                  Result :ok $ reel/ReelOp :domain $ WireOp :task/finish-working tid
+                          (= op-name |task/update-working)
+                            if (not has-arg?) (Result :err "|Missing task edit")
+                              match (parse-text-edit doc arg-idx |task/update-working)
+                                (:err msg) (Result :err msg)
+                                (:ok edit)
+                                  Result :ok $ reel/ReelOp :domain $ WireOp :task/update-working edit
+                          (= op-name |task/touch-working)
+                            if (not has-arg?) (Result :err "|Missing task id")
+                              match (edn/as-string doc arg-idx)
+                                (:err msg) (Result :err msg)
+                                (:ok tid)
+                                  Result :ok $ reel/ReelOp :domain $ WireOp :task/touch-working tid
+                          (= op-name |task/put-back)
+                            if (not has-arg?) (Result :err "|Missing task id")
+                              match (edn/as-string doc arg-idx)
+                                (:err msg) (Result :err msg)
+                                (:ok tid)
+                                  Result :ok $ reel/ReelOp :domain $ WireOp :task/put-back tid
+                          (= op-name |task/pend)
+                            if (not has-arg?) (Result :err "|Missing task id")
+                              match (edn/as-string doc arg-idx)
+                                (:err msg) (Result :err msg)
+                                (:ok tid)
+                                  Result :ok $ reel/ReelOp :domain $ WireOp :task/pend tid
+                          (= op-name |note/add)
+                            if (not has-arg?) (Result :err "|Missing note text")
+                              match (edn/as-string doc arg-idx)
+                                (:err msg) (Result :err msg)
+                                (:ok txt)
+                                  Result :ok $ reel/ReelOp :domain $ WireOp :note/add txt
+                          (= op-name |note/edit)
+                            if (not has-arg?) (Result :err "|Missing note edit")
+                              match (parse-text-edit doc arg-idx |note/edit)
+                                (:err msg) (Result :err msg)
+                                (:ok edit)
+                                  Result :ok $ reel/ReelOp :domain $ WireOp :note/edit
+                                    NoteEdit :id (:id edit) :text $ :text edit
+                          (= op-name |note/remove)
+                            if (not has-arg?) (Result :err "|Missing note id")
+                              match (edn/as-string doc arg-idx)
+                                (:err msg) (Result :err msg)
+                                (:ok nid)
+                                  Result :ok $ reel/ReelOp :domain $ WireOp :note/remove nid
+                          (= op-name |reel/reset)
+                            Result :ok $ reel/ReelOp :reset
+                          (= op-name |reel/merge)
+                            Result :ok $ reel/ReelOp :merge
+                          true $ Result :err $ edn/cat ([] "|Unknown op: :" op-name)
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc Number
+            -> $ Result (reel/ReelOp WireOp) String
+        'project-client-twig $ %{} 'CodeEntry
+          :doc "|Project closed TwigVal view matching app.twig.container/twig-container."
+          :code $ quote $ defn project-client-twig (db sess rlen now-ms)
+            let
+                base-entries $ []
+                  diff/twig-entry-tag |logged-in? $ diff/TwigVal :bool $ .some? (:user-id sess)
+                  diff/twig-entry-tag |session $ twig-session sess
+                  diff/twig-entry-tag |reel-length $ diff/TwigVal :number rlen
+                  diff/twig-entry-tag |router $ twig-session-route $ :router sess
+              match (:user-id sess)
+                (:none) (diff/TwigVal :map base-entries)
+                (:some uid)
+                  let
+                      fallback-user $ TimegrassUser :id uid :name | :nickname None :avatar None :password None :tasks (empty-tasks) :notes $ {}
+                      user $ .unwrap-or
+                        &map:get (:users db) uid
+                        , fallback-user
+                    diff/TwigVal :map $ -> base-entries
+                      append $ diff/twig-entry-tag |user $ twig-user-view user
+                      append $ diff/twig-entry-tag |router $ twig-authed-router db sess user
+                      append $ diff/twig-entry-tag |count $ diff/TwigVal :number
+                        &map:count $ :sessions db
+                      append $ diff/twig-entry-tag |color $ diff/TwigVal :string (hex-color-from-seed now-ms)
+                      append $ diff/twig-entry-tag |today $ diff/TwigVal :string (:today db)
+          :examples $ []
+          :schema $ quote $ Fn TimegrassDb TimegrassSession Number Number (-> diff/TwigVal)
+        'project-members $ %{} 'CodeEntry
+          :doc "|Project connected sessions map sid -> Option username."
+          :code $ quote $ defn project-members (sessions users)
+            &map:fold-kv sessions ({})
+              fn (acc sid sess)
+                let
+                    uname? $ match (:user-id sess)
+                      (:none) None
+                      (:some uid)
+                        match (&map:get users uid)
+                          (:none) None
+                          (:some u)
+                            Some $ :name u
+                  assoc acc sid uname?
+          :examples $ []
+          :schema $ quote $ Fn (Map Number TimegrassSession) (Map String TimegrassUser)
+            -> $ Map Number $ Option String
+        'reel-op-mutates-db? $ %{} 'CodeEntry
+          :doc "|Determine whether a ReelOp mutates persisted state."
+          :code $ quote $ defn reel-op-mutates-db? (db op _sid)
+            match op
+              (:reset) true
+              (:merge) true
+              (:domain wop)
+                match wop
+                  (:user/sign-up creds)
+                    match
+                      find-user-by-name (:users db) (:username creds)
+                      (:some _) false
+                      (:none) true
+                  (:today _) true
+                  (:task/create-working _) true
+                  (:task/remove-working _) true
+                  (:task/finish-working _) true
+                  (:task/update-working _) true
+                  (:task/touch-working _) true
+                  (:task/put-back _) true
+                  (:task/pend _) true
+                  (:note/add _) true
+                  (:note/edit _) true
+                  (:note/remove _) true
+                  _ false
+          :examples $ []
+          :schema $ quote $ Fn TimegrassDb (reel/ReelOp WireOp) Number (-> Bool)
+        'req-num-field $ %{} 'CodeEntry (:doc "|Decode required Number field from EdnNode :map.")
+          :code $ quote $ defn req-num-field (doc map-idx key-tag label)
+            match (edn/map-get-tag doc map-idx key-tag)
+              (:none)
+                Result :err $ edn/cat $ [] "|Missing :" key-tag "| in " label
+              (:some v-idx) (edn/as-number doc v-idx)
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc Number String String
+            -> $ Result Number String
+        'req-str-field $ %{} 'CodeEntry (:doc "|Decode required String field from EdnNode :map.")
+          :code $ quote $ defn req-str-field (doc map-idx key-tag label)
+            match (edn/map-get-tag doc map-idx key-tag)
+              (:none)
+                Result :err $ edn/cat $ [] "|Missing :" key-tag "| in " label
+              (:some v-idx) (edn/as-string doc v-idx)
+          :examples $ []
+          :schema $ quote $ Fn edn/EdnDoc Number String String
+            -> $ Result String String
+        'twig-authed-router $ %{} 'CodeEntry
+          :doc "|Encode authenticated session router with projected :data."
+          :code $ quote $ defn twig-authed-router (db sess user)
+            let
+                r $ :router sess
+                data-fn $ twig-authed-router-data db user
+                name-str $ match r
+                  (:home) |home
+                  (:profile) |profile
+                  (:history _) |history
+                  (:notes _) |notes
+              diff/TwigVal :map $ []
+                diff/twig-entry-tag |name $ diff/TwigVal :tag name-str
+                diff/twig-entry-tag |data $ data-fn r
+                diff/twig-entry-tag |router $ diff/TwigVal :nil
+          :examples $ []
+          :schema $ quote $ Fn TimegrassDb TimegrassSession TimegrassUser (-> diff/TwigVal)
+        'twig-authed-router-data $ %{} 'CodeEntry
+          :doc "|Build TwigVal :data for an authenticated session route."
+          :code $ quote $ defn twig-authed-router-data (db user)
+            fn (r)
+              match r
+                (:home)
+                  diff/TwigVal :map $ [] $ diff/twig-entry-tag |tasks
+                    twig-tasks-map $ :working $ :tasks user
+                (:history hr)
+                  diff/TwigVal :map $ []
+                    diff/twig-entry-tag |tasks $ twig-tasks-by-week hr $ :finished (:tasks user)
+                    diff/twig-entry-tag |week $ twig-history-route-map hr
+                (:notes nr)
+                  twig-notes-by-month nr $ :notes user
+                (:profile)
+                  cr/twig-profile-map $ project-members (:sessions db) (:users db)
+          :examples $ []
+          :schema $ quote $ Fn TimegrassDb TimegrassUser
+            -> $ Fn TimegrassRoute $ -> diff/TwigVal
+        'twig-history-route-map $ %{} 'CodeEntry (:doc "|Encode HistoryRoute into TwigVal.")
+          :code $ quote $ defn twig-history-route-map (hr)
+            diff/TwigVal :map $ []
+              diff/twig-entry-tag |year $ diff/TwigVal :number $ :year hr
+              diff/twig-entry-tag |week $ diff/TwigVal :number $ :week hr
+              diff/twig-entry-tag |start $ diff/TwigVal :string $ :start hr
+              diff/twig-entry-tag |end $ diff/TwigVal :string $ :end hr
+          :examples $ []
+          :schema $ quote $ Fn HistoryRoute (-> diff/TwigVal)
+        'twig-note $ %{} 'CodeEntry (:doc "|Encode NoteRecord into TwigVal.")
+          :code $ quote $ defn twig-note (n)
+            let
+                base $ []
+                  diff/twig-entry-tag |id $ diff/TwigVal :string $ :id n
+                  diff/twig-entry-tag |text $ diff/TwigVal :string $ :text n
+                  diff/twig-entry-tag |time $ diff/TwigVal :number $ :time n
+              diff/TwigVal :map $ append-twig-opt-num base |updated-time $ :updated-time n
+          :examples $ []
+          :schema $ quote $ Fn NoteRecord (-> diff/TwigVal)
+        'twig-notes-by-month $ %{} 'CodeEntry
+          :doc "|Filter notes matching NotesRoute year and 0-based month into TwigVal."
+          :code $ quote $ defn twig-notes-by-month (nr notes)
+            let
+                target-y $ :year nr
+                target-m $ &+ (:month nr) 1
+              diff/TwigVal :map $ &map:fold-kv notes ([])
+                fn (acc k n)
+                  let
+                      ym $ ms->year-month $ :time n
+                    if
+                      and
+                        &= (:year ym) target-y
+                        &= (:month ym) target-m
+                      append acc $ diff/twig-entry-str k $ twig-note n
+                      , acc
+          :examples $ []
+          :schema $ quote $ Fn NotesRoute (Map String NoteRecord) (-> diff/TwigVal)
+        'twig-notes-route-map $ %{} 'CodeEntry (:doc "|Encode NotesRoute into TwigVal.")
+          :code $ quote $ defn twig-notes-route-map (nr)
+            diff/TwigVal :map $ []
+              diff/twig-entry-tag |year $ diff/TwigVal :number $ :year nr
+              diff/twig-entry-tag |month $ diff/TwigVal :number $ :month nr
+          :examples $ []
+          :schema $ quote $ Fn NotesRoute (-> diff/TwigVal)
+        'twig-opt-num $ %{} 'CodeEntry
+          :doc "|Encode Option Number as TwigVal :number or :nil."
+          :code $ quote $ defn twig-opt-num (o)
+            match o
+              (:none) (diff/TwigVal :nil)
+              (:some n) (diff/TwigVal :number n)
+          :examples $ []
+          :schema $ quote $ Fn (Option Number) (-> diff/TwigVal)
+        'twig-session $ %{} 'CodeEntry
+          :doc "|Encode TimegrassSession matching app.schema/session-to-map."
+          :code $ quote $ defn twig-session (s)
+            let
+                base $ []
+                  diff/twig-entry-tag |id $ diff/TwigVal :number $ :id s
+                  diff/twig-entry-tag |router $ twig-session-route $ :router s
+                  diff/twig-entry-tag |messages $ cr/twig-messages-map $ :messages s
+                with-uid $ append-twig-opt-str base |user-id $ :user-id s
+              diff/TwigVal :map $ append-twig-opt-str with-uid |nickname $ :nickname s
+          :examples $ []
+          :schema $ quote $ Fn TimegrassSession (-> diff/TwigVal)
+        'twig-session-route $ %{} 'CodeEntry
+          :doc "|Encode TimegrassRoute matching app.schema/route-to-map."
+          :code $ quote $ defn twig-session-route (r)
+            match r
+              (:home)
+                diff/TwigVal :map $ []
+                  diff/twig-entry-tag |name $ diff/TwigVal :tag |home
+                  diff/twig-entry-tag |data $ diff/TwigVal :nil
+                  diff/twig-entry-tag |router $ diff/TwigVal :nil
+              (:profile)
+                diff/TwigVal :map $ []
+                  diff/twig-entry-tag |name $ diff/TwigVal :tag |profile
+                  diff/twig-entry-tag |data $ diff/TwigVal :nil
+                  diff/twig-entry-tag |router $ diff/TwigVal :nil
+              (:history hr)
+                diff/TwigVal :map $ []
+                  diff/twig-entry-tag |name $ diff/TwigVal :tag |history
+                  diff/twig-entry-tag |data $ twig-history-route-map hr
+                  diff/twig-entry-tag |router $ diff/TwigVal :nil
+              (:notes nr)
+                diff/TwigVal :map $ []
+                  diff/twig-entry-tag |name $ diff/TwigVal :tag |notes
+                  diff/twig-entry-tag |data $ twig-notes-route-map nr
+                  diff/twig-entry-tag |router $ diff/TwigVal :nil
+          :examples $ []
+          :schema $ quote $ Fn TimegrassRoute (-> diff/TwigVal)
+        'twig-task $ %{} 'CodeEntry (:doc "|Encode TaskRecord into TwigVal.")
+          :code $ quote $ defn twig-task (t)
+            let
+                base $ []
+                  diff/twig-entry-tag |id $ diff/TwigVal :string $ :id t
+                  diff/twig-entry-tag |text $ diff/TwigVal :string $ :text t
+                  diff/twig-entry-tag |detail $ diff/TwigVal :string $ :detail t
+                  diff/twig-entry-tag |pending? $ diff/TwigVal :bool $ :pending? t
+                with-ct $ append-twig-opt-num base |created-time $ :created-time t
+                with-tt $ append-twig-opt-num with-ct |touched-time $ :touched-time t
+                with-ft $ append-twig-opt-num with-tt |finished-time $ :finished-time t
+              diff/TwigVal :map $ append-twig-opt-num with-ft |archived-time $ :archived-time t
+          :examples $ []
+          :schema $ quote $ Fn TaskRecord (-> diff/TwigVal)
+        'twig-tasks-by-week $ %{} 'CodeEntry
+          :doc "|Filter finished tasks within HistoryRoute time window and encode into TwigVal."
+          :code $ quote $ defn twig-tasks-by-week (hr finished-tasks)
+            let
+                start-ms $ parse-iso-ms $ :start hr
+                end-ms $ parse-iso-ms $ :end hr
+              diff/TwigVal :map $ &map:fold-kv finished-tasks ([])
+                fn (acc k t)
+                  match (:finished-time t)
+                    (:none) acc
+                    (:some ft)
+                      if
+                        and (&> ft start-ms) (&< ft end-ms)
+                        append acc $ diff/twig-entry-str k $ twig-task t
+                        , acc
+          :examples $ []
+          :schema $ quote $ Fn HistoryRoute (Map String TaskRecord) (-> diff/TwigVal)
+        'twig-tasks-map $ %{} 'CodeEntry (:doc "|Encode Map String TaskRecord into TwigVal.")
+          :code $ quote $ defn twig-tasks-map (m)
+            diff/TwigVal :map $ &map:fold-kv m ([])
+              fn (acc k t)
+                append acc $ diff/twig-entry-str k $ twig-task t
+          :examples $ []
+          :schema $ quote $ Fn (Map String TaskRecord) (-> diff/TwigVal)
+        'twig-user-view $ %{} 'CodeEntry
+          :doc "|Encode public TimegrassUser projection omitting password, tasks, and notes."
+          :code $ quote $ defn twig-user-view (u)
+            let
+                base $ []
+                  diff/twig-entry-tag |id $ diff/TwigVal :string $ :id u
+                  diff/twig-entry-tag |name $ diff/TwigVal :string $ :name u
+                with-nn $ append-twig-opt-str base |nickname $ :nickname u
+              diff/TwigVal :map $ append-twig-opt-str with-nn |avatar $ :avatar u
+          :examples $ []
+          :schema $ quote $ Fn TimegrassUser (-> diff/TwigVal)
+        'update-authed-user $ %{} 'CodeEntry
+          :doc "|Transform the authenticated user for session sid."
+          :code $ quote $ defn update-authed-user (db sid f)
+            match
+              &map:get (:sessions db) sid
+              (:none) (ApplyOutcome :db db :dirty false)
+              (:some sess)
+                match (:user-id sess)
+                  (:none) (ApplyOutcome :db db :dirty false)
+                  (:some uid)
+                    match
+                      &map:get (:users db) uid
+                      (:none) (ApplyOutcome :db db :dirty false)
+                      (:some u)
+                        let
+                            next-u $ f u
+                            next-db $ TimegrassDb :today (:today db) :users
+                              assoc (:users db) uid next-u
+                              , :sessions $ :sessions db
+                          ApplyOutcome :db next-db :dirty true
+          :examples $ []
+          :schema $ quote $ Fn TimegrassDb Number
+            Fn TimegrassUser $ -> TimegrassUser
+            -> ApplyOutcome
+        'update-sess $ %{} 'CodeEntry (:doc "|Replace session at sid in TimegrassDb.")
+          :code $ quote $ defn update-sess (db sid next-sess dirty)
+            let
+                next-db $ TimegrassDb :today (:today db) :users (:users db) :sessions $ assoc (:sessions db) sid next-sess
+              ApplyOutcome :db next-db :dirty dirty
+          :examples $ []
+          :schema $ quote $ Fn TimegrassDb Number TimegrassSession Bool (-> ApplyOutcome)
+        'with-user-tasks $ %{} 'CodeEntry (:doc "|Replace :tasks on TimegrassUser.")
+          :code $ quote $ defn with-user-tasks (u next-tasks)
+            TimegrassUser :id (:id u) :name (:name u) :nickname (:nickname u) :avatar (:avatar u) :password (:password u) :tasks next-tasks :notes $ :notes u
+          :examples $ []
+          :schema $ quote $ Fn TimegrassUser UserTasks (-> TimegrassUser)
+      :ns $ %{} 'NsEntry (:doc |)
+        :code $ quote $ ns app.wasi-model
+          :require (calcit.std.cirru-edn :as edn)
+            calcit.std.pure :refer $ md5 hex-color-from-seed
+            cumulo-reel.core :as reel
+            cumulo-reel.realtime :as cr
+            recollect.edn-diff :as diff
+    'app.wasi-server $ %{} 'FileEntry
+      :defs $ {}
+        '*client-states $ %{} 'CodeEntry (:doc "|Per-session synchronization state map.")
+          :code $ quote $ defref *client-states
+            assert-type ({}) (Map Number ClientSyncState)
+          :examples $ []
+        '*reel $ %{} 'CodeEntry (:doc "|Closed typed Cumulo reel state.")
+          :code $ quote $ defref *reel
+            assert-type
+              reel/init-typed-reel $ model/empty-db
+              reel/TypedReelState model/TimegrassDb model/WireOp Number String
+          :examples $ []
+        '*sync-revision $ %{} 'CodeEntry (:doc "|Monotonic server projection revision counter.")
+          :code $ quote $ defref *sync-revision 0
+          :examples $ []
+        'ClientSyncState $ %{} 'CodeEntry
+          :doc "|Per-client revision and ACK sync state for Timegrass WASI component."
+          :code $ quote $ defstruct ClientSyncState (:status Tag) (:needs-snapshot? Bool) (:acked-rev Number) (:sent-rev Number)
+            :acked-store $ Option edn-diff/TwigVal
+            :sent-store $ Option edn-diff/TwigVal
+          :examples $ []
+          :schema $ quote StructDef
+        'SyncAcc $ %{} 'CodeEntry
+          :doc "|Pure accumulator collecting updated client sync states and outbound frames."
+          :code $ quote $ defstruct SyncAcc
+            :states $ Map Number app.wasi-server/ClientSyncState
+            :frames $ List rt/OutboundFrame
+          :examples $ []
+          :schema $ quote StructDef
+        'export-snapshot $ %{} 'CodeEntry
+          :doc "|Serialize persisted Timegrass database to storage.cirru Cirru EDN."
+          :code $ quote $ defwasm-export export-snapshot ()
+            model/fmt-db-snapshot $ :db @*reel
+          :examples $ []
+          :schema $ quote $ Fn (-> String) (:features :state)
+        'handle-sync-ack! $ %{} 'CodeEntry
+          :doc "|Promote acknowledged projection baseline and flush any newer dirty revision."
+          :code $ quote $ defn handle-sync-ack! (sid ack-rev now-ms)
+            let
+                states @*client-states
+              match (&map:get states sid)
+                (:none) ([])
+                (:some cs)
+                  if
+                    not= ack-rev $ :sent-rev cs
+                    []
+                    let
+                        promoted-store $ match (:sent-store cs)
+                          (:some s) (Some s)
+                          (:none) (:acked-store cs)
+                        next-cs $ ClientSyncState :status (:status cs) :needs-snapshot? false :acked-rev ack-rev :sent-rev (:sent-rev cs) :acked-store promoted-store :sent-store None
+                      reset! *client-states $ assoc states sid next-cs
+                      if (&> @*sync-revision ack-rev) (sync-one-session! sid now-ms) ([])
+          :examples $ []
+          :schema $ quote $ Fn Number Number Number
+            -> $ List rt/OutboundFrame
+            :features :state
+        'init-state $ %{} 'CodeEntry
+          :doc "|Initialize or restore Timegrass server state from storage.cirru Cirru EDN."
+          :code $ quote $ defwasm-export init-state (snapshot-edn)
+            match (model/parse-db-snapshot snapshot-edn)
+              (:err msg)
+                Result :err $ rt/EngineError :invalid-snapshot msg
+              (:ok next-db)
+                do
+                  reset! *reel $ assert-type (reel/init-typed-reel next-db) (reel/TypedReelState model/TimegrassDb model/WireOp Number String)
+                  reset! *sync-revision 0
+                  reset! *client-states $ {}
+                  Result :ok &unit
+          :examples $ []
+          :schema $ quote $ Fn String
+            -> $ Result Unit rt/EngineError
+            :features :state
+        'initial-client-sync $ %{} 'CodeEntry
+          :doc "|Initialize newly connected client in active snapshot-pending state."
+          :code $ quote $ defn initial-client-sync ()
+            ClientSyncState :status :active :needs-snapshot? true :acked-rev 0 :sent-rev 0 :acked-store None :sent-store None
+          :examples $ []
+          :schema $ quote $ Fn (-> ClientSyncState)
+        'main! $ %{} 'CodeEntry
+          :doc "|Entry stub for native calcit check/test compatibility."
+          :code $ quote $ defn main! () &unit
+          :examples $ []
+          :schema $ quote $ Fn (-> Unit)
+        'on-connect $ %{} 'CodeEntry (:doc "|Handle newly connected WebSocket session sid.")
+          :code $ quote $ defwasm-export on-connect (sid now-ms)
+            let
+                sid-num $ &+ sid 0
+                now-num $ &+ now-ms 0
+                r @*reel
+                outcome $ model/apply-connect (:db r) sid-num
+                next-reel $ reel/TypedReelState :base (:base r) :db (:db outcome) :records (:records r) :merged? $ :merged? r
+              reset! *reel next-reel
+              reset! *client-states $ assoc @*client-states sid-num $ initial-client-sync
+              let
+                  frames $ sync-all-sessions! now-num
+                Result :ok $ rt/StepResult :frames frames :dirty false :reel-length $ rt/to-u32
+                  &list:count $ :records next-reel
+          :examples $ []
+          :schema $ quote $ Fn UInt32 UInt64
+            -> $ Result rt/StepResult rt/EngineError
+            :features :state
+        'on-disconnect $ %{} 'CodeEntry
+          :doc "|Handle WebSocket disconnect and notify interested sessions."
+          :code $ quote $ defwasm-export on-disconnect (sid now-ms)
+            let
+                sid-num $ &+ sid 0
+                now-num $ &+ now-ms 0
+                r @*reel
+                outcome $ model/apply-disconnect (:db r) sid-num
+                next-reel $ reel/TypedReelState :base (:base r) :db (:db outcome) :records (:records r) :merged? $ :merged? r
+              reset! *reel next-reel
+              swap! *client-states dissoc sid-num
+              let
+                  frames $ sync-all-sessions! now-num
+                Result :ok $ rt/StepResult :frames frames :dirty false :reel-length $ rt/to-u32
+                  &list:count $ :records next-reel
+          :examples $ []
+          :schema $ quote $ Fn UInt32 UInt64
+            -> $ Result rt/StepResult rt/EngineError
+            :features :state
+        'on-message $ %{} 'CodeEntry
+          :doc "|Handle Timegrass ClientMessage sync control and business operations."
+          :code $ quote $ defwasm-export on-message (sid payload op-id now-ms)
+            let
+                sid-num $ &+ sid 0
+                now-num $ &+ now-ms 0
+              match (model/parse-client-msg payload)
+                (:err msg)
+                  Result :err $ rt/classify-wire-error msg
+                (:ok cmsg)
+                  match cmsg
+                    (:sync/heartbeat _rev)
+                      let
+                          pong $ rt/OutboundFrame :sid sid :payload "|:: :effect/pong"
+                          r @*reel
+                        Result :ok $ rt/StepResult :frames ([] pong) :dirty false :reel-length $ rt/to-u32
+                          &list:count $ :records r
+                    (:sync/idle _rev)
+                      let
+                          states @*client-states
+                          cs $ .unwrap-or (&map:get states sid-num) (initial-client-sync)
+                          next-cs $ ClientSyncState :status :idle :needs-snapshot? (:needs-snapshot? cs) :acked-rev (:acked-rev cs) :sent-rev (:sent-rev cs) :acked-store (:acked-store cs) :sent-store $ :sent-store cs
+                          r @*reel
+                        reset! *client-states $ assoc states sid-num next-cs
+                        Result :ok $ rt/StepResult :frames ([]) :dirty false :reel-length $ rt/to-u32
+                          &list:count $ :records r
+                    (:sync/active _rev)
+                      let
+                          states @*client-states
+                          cs $ .unwrap-or (&map:get states sid-num) (initial-client-sync)
+                          next-cs $ ClientSyncState :status :active :needs-snapshot? (:needs-snapshot? cs) :acked-rev (:acked-rev cs) :sent-rev (:sent-rev cs) :acked-store (:acked-store cs) :sent-store $ :sent-store cs
+                          r @*reel
+                        reset! *client-states $ assoc states sid-num next-cs
+                        let
+                            frames $ if (:needs-snapshot? next-cs) (sync-one-session! sid-num now-num) ([])
+                          Result :ok $ rt/StepResult :frames frames :dirty false :reel-length $ rt/to-u32
+                            &list:count $ :records r
+                    (:sync/resume _rev)
+                      let
+                          states @*client-states
+                          cs $ .unwrap-or (&map:get states sid-num) (initial-client-sync)
+                          next-cs $ ClientSyncState :status :active :needs-snapshot? true :acked-rev (:acked-rev cs) :sent-rev (:sent-rev cs) :acked-store (:acked-store cs) :sent-store $ :sent-store cs
+                          r @*reel
+                        reset! *client-states $ assoc states sid-num next-cs
+                        let
+                            frames $ sync-one-session! sid-num now-num
+                          Result :ok $ rt/StepResult :frames frames :dirty false :reel-length $ rt/to-u32
+                            &list:count $ :records r
+                    (:sync/ack ack-rev)
+                      let
+                          frames $ handle-sync-ack! sid-num ack-rev now-num
+                          r @*reel
+                        Result :ok $ rt/StepResult :frames frames :dirty false :reel-length $ rt/to-u32
+                          &list:count $ :records r
+                    (:ping)
+                      let
+                          pong $ rt/OutboundFrame :sid sid :payload "|:: :effect/pong"
+                          r @*reel
+                        Result :ok $ rt/StepResult :frames ([] pong) :dirty false :reel-length $ rt/to-u32
+                          &list:count $ :records r
+                    (:dispatch action)
+                      let
+                          prev-reel @*reel
+                          dirty $ model/reel-op-mutates-db? (:db prev-reel) action sid-num
+                          next-reel $ reel/reel-reducer-pure prev-reel model/apply-wire-op-db action sid-num op-id now-num true
+                        reset! *reel next-reel
+                        let
+                            frames $ sync-all-sessions! now-num
+                          Result :ok $ rt/StepResult :frames frames :dirty dirty :reel-length $ rt/to-u32
+                            &list:count $ :records next-reel
+          :examples $ []
+          :schema $ quote $ Fn UInt32 String String UInt64
+            -> $ Result rt/StepResult rt/EngineError
+            :features :state
+          :tests $ [] $ %{} 'TestEntry (:name |realtime-sync-ack-and-task-lifecycle)
+            :code $ quote $ do (init-state |)
+              let
+                  c1 $ .unwrap $ on-connect (rt/to-u32 1) (rt/to-u64 1700000000000)
+                  f1 $ &list:nth (:frames c1) 0
+                assert= 1 $ &list:count $ :frames c1
+                assert= true $ &>=
+                  &str:find-index (:payload f1) "|:: :snapshot 1"
+                  , 0
+              let
+                  a1 $ .unwrap $ on-message (rt/to-u32 1) "|:: :sync/ack 1" |op-ack (rt/to-u64 1700000000100)
+                  hb $ .unwrap $ on-message (rt/to-u32 1) "|:: :sync/heartbeat 1" |op-hb (rt/to-u64 1700000000200)
+                assert= 0 $ &list:count $ :frames a1
+                assert= "|:: :effect/pong" $ :payload $ &list:nth (:frames hb) 0
+              let
+                  r2 $ .unwrap $ on-message (rt/to-u32 1) "|:: :dispatch $ :: :user/sign-up $ [] |wasi-user |pw123" |op-2 (rt/to-u64 1700000000300)
+                  f2 $ &list:nth (:frames r2) 0
+                assert= true $ :dirty r2
+                assert= 1 $ &list:count $ :frames r2
+                assert= true $ &>=
+                  &str:find-index (:payload f2) "|:: :patch 1 2"
+                  , 0
+              let
+                  r3 $ .unwrap $ on-message (rt/to-u32 1) "|:: :dispatch $ :: :task/create-working |ShipWasi" |op-3 (rt/to-u64 1700000000400)
+                  snap $ export-snapshot
+                assert= true $ :dirty r3
+                assert= true $ &>= (&str:find-index snap |ShipWasi) 0
+              init-state |
+            :tags $ #{} :wasi-server
+        'reload! $ %{} 'CodeEntry (:doc "|Reload hook stub.")
+          :code $ quote $ defn reload! () &unit
+          :examples $ []
+          :schema $ quote $ Fn (-> Unit)
+        'sync-all-sessions! $ %{} 'CodeEntry
+          :doc "|Advance revision and compute outbound snapshot/patch frames for active sessions."
+          :code $ quote $ defn sync-all-sessions! (now-ms)
+            let
+                rev $ &+ @*sync-revision 1
+                _ $ reset! *sync-revision rev
+                r @*reel
+                db $ :db r
+                rlen $ &list:count $ :records r
+                states @*client-states
+                init-acc $ SyncAcc :states ({}) :frames $ []
+                next-acc $ &map:fold-kv (:sessions db) init-acc $ fn (acc sid _sess)
+                  let
+                      cs $ .unwrap-or (&map:get states sid) (initial-client-sync)
+                      step $ sync-client-step sid cs db rlen rev now-ms
+                      next-cs $ .unwrap-or
+                        &map:get (:states step) sid
+                        , cs
+                      merged-states $ assoc (:states acc) sid next-cs
+                      merged-frames $ if
+                        &=
+                          &list:count $ :frames step
+                          , 0
+                        :frames acc
+                        append (:frames acc)
+                          &list:nth (:frames step) 0
+                    SyncAcc :states merged-states :frames merged-frames
+              reset! *client-states $ :states next-acc
+              :frames next-acc
+          :examples $ []
+          :schema $ quote $ Fn Number
+            -> $ List rt/OutboundFrame
+            :features :state
+        'sync-client-step $ %{} 'CodeEntry
+          :doc "|Compute :snapshot or :patch frame for one session."
+          :code $ quote $ defn sync-client-step (sid cs db rlen rev now-ms)
+            if
+              not= (:status cs) :active
+              SyncAcc :states
+                assoc ({}) sid cs
+                , :frames $ []
+              let
+                  next-view $ model/project-client-twig db
+                    let
+                        s? $ &map:get (:sessions db) sid
+                      .unwrap-or s? $ model/empty-session sid
+                    , rlen now-ms
+                if
+                  or (:needs-snapshot? cs)
+                    .none? $ :acked-store cs
+                  let
+                      payload $ model/format-snapshot-frame rev next-view
+                      next-cs $ ClientSyncState :status (:status cs) :needs-snapshot? false :acked-rev (:acked-rev cs) :sent-rev rev :acked-store (:acked-store cs) :sent-store $ Some next-view
+                      f $ rt/OutboundFrame :sid (rt/to-u32 sid) :payload payload
+                    SyncAcc :states
+                      assoc ({}) sid next-cs
+                      , :frames $ [] f
+                  let
+                      prev-view $ .unwrap $ :acked-store cs
+                      changes $ edn-diff/diff-twig-val prev-view next-view
+                    if
+                      &= 0 $ &list:count changes
+                      SyncAcc :states
+                        assoc ({}) sid cs
+                        , :frames $ []
+                      if
+                        &> (&list:count changes) 64
+                        let
+                            payload $ model/format-snapshot-frame rev next-view
+                            next-cs $ ClientSyncState :status (:status cs) :needs-snapshot? false :acked-rev (:acked-rev cs) :sent-rev rev :acked-store (:acked-store cs) :sent-store $ Some next-view
+                            f $ rt/OutboundFrame :sid (rt/to-u32 sid) :payload payload
+                          SyncAcc :states
+                            assoc ({}) sid next-cs
+                            , :frames $ [] f
+                        let
+                            payload $ model/format-patch-frame (:acked-rev cs) rev changes
+                            next-cs $ ClientSyncState :status (:status cs) :needs-snapshot? false :acked-rev (:acked-rev cs) :sent-rev rev :acked-store (:acked-store cs) :sent-store $ Some next-view
+                            f $ rt/OutboundFrame :sid (rt/to-u32 sid) :payload payload
+                          SyncAcc :states
+                            assoc ({}) sid next-cs
+                            , :frames $ [] f
+          :examples $ []
+          :schema $ quote $ Fn Number ClientSyncState model/TimegrassDb Number Number Number (-> SyncAcc)
+        'sync-one-session! $ %{} 'CodeEntry
+          :doc "|Emit immediate snapshot or patch frame for a single session."
+          :code $ quote $ defn sync-one-session! (sid now-ms)
+            let
+                rev $ &+ @*sync-revision 1
+                _ $ reset! *sync-revision rev
+                r @*reel
+                db $ :db r
+                rlen $ &list:count $ :records r
+                states @*client-states
+                cs $ .unwrap-or (&map:get states sid) (initial-client-sync)
+                step $ sync-client-step sid cs db rlen rev now-ms
+                next-cs $ .unwrap-or
+                  &map:get (:states step) sid
+                  , cs
+              reset! *client-states $ assoc states sid next-cs
+              :frames step
+          :examples $ []
+          :schema $ quote $ Fn Number Number
+            -> $ List rt/OutboundFrame
+            :features :state
+      :ns $ %{} 'NsEntry (:doc |)
+        :code $ quote $ ns app.wasi-server
+          :require (app.wasi-model :as model) (cumulo-reel.core :as reel) (recollect.edn-diff :as edn-diff) (wss.realtime :as rt)
