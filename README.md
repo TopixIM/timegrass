@@ -6,7 +6,7 @@ Time flies and tasks grow like grass.
 
 ### 本轮迁移影响与验收范围
 
-升级后前端与原生服务使用配对的 Calcit 和 `@calcit/procs` 0.60.0。部署前请备份存档，
+升级后前端与原生服务使用配对的 Calcit 和 `@calcit/procs` 0.60.1。部署前请备份存档，
 并在服务器准备匹配的正式 native 模块（包括标准库 0.2.72 与 `calcit-wss` 0.3.0，无 Rust WASI 宿主说明见 [docs/wasi-realtime.md](docs/wasi-realtime.md)）。旧 Cirru EDN 存档和 WebSocket 消息继续沿用。
 客户端在补丁无效或缺少快照时请求重新同步，并保留原有 ACK 和恢复流程。
 
@@ -74,7 +74,7 @@ Keep the Calcit CLI and `@calcit/procs` runtime on the same version. The local
 development command starts Vite with `--force` so stale optimized dependencies
 cannot retain a previous runtime after an upgrade.
 
-当前使用正式 Calcit / `@calcit/procs` `0.60.0`、Cumulo Reel `0.3.19`、
+当前使用正式 Calcit / `@calcit/procs` `0.60.1`、Cumulo Reel `0.3.19`、
 Recollect `0.3.22`、WS-EDN `0.3.12` 和 WSS Git 模块 `0.3.0`。笔记保持纯文本显示。
 WASI 实时服务端编译与启动使用 `yarn build-wasi` 与 `yarn run-wasi-server`。
 
