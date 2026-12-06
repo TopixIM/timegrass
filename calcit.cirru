@@ -284,7 +284,7 @@
                 plugin $ unsafe-coerce week-of-year JsObject
               dayjs-host .extend! plugin
             println "|Running mode:" $ if config/dev? |dev |release
-            if config/dev? $ load-console-formatter!
+            if config/dev? $ calcit.js/load-console-formatter!
             render-app!
             connect!
             add-watch! *store :changes render-on-state-change!
