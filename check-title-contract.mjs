@@ -58,14 +58,13 @@ try {
   const autoLoginData = JSON.parse(run(snapshot, 'query', 'def', 'app.client/simulate-login!', '--format', 'json')).data;
   const autoLoginTests = autoLoginData.tests.filter(test => test.tags.includes('auto-login-contract'));
   assert.equal(autoLoginTests.length, 1, 'Replay the attached automatic-login return contract');
-  const renderData = JSON.parse(run(snapshot, 'query', 'def', 'app.client/dispatch-render-operation!', '--format', 'json')).data;
-  assert.equal(renderData.tests.length, 3, 'Replay checked rendering dispatch, framework cursor dispatch and rejection');
+  // `app.client/dispatch-render-operation!` is a `:open :decode` dynamic-boundary helper covered natively by `calcit test --tag :client`.
   const containerData = JSON.parse(run(snapshot, 'query', 'def', 'app.comp.container/comp-container', '--format', 'json')).data;
   const containerTests = containerData.tests.filter(test => test.tags.includes('container-contract'));
   assert.equal(containerTests.length, 8, 'Replay loaded/offline boundaries, lazy router fallback, missing-field paths and scalar validation order');
   const operations = [
     ['edit', 'def', 'app.client/prepare-host-tests!', '--input-format', 'json-ast', '--code',
-      JSON.stringify(['defn', 'prepare-host-tests!', [], ['replay-auto-login-tests!'], ['replay-render-operation-tests!'], ['app.comp.overview/replay-title-tests!'], '&unit'])],
+      JSON.stringify(['defn', 'prepare-host-tests!', [], ['replay-auto-login-tests!'], ['app.comp.overview/replay-title-tests!'], '&unit'])],
     ['edit', 'schema', 'app.client/prepare-host-tests!', '--input-format', 'cirru', '--code',
       "quote $ Fn (-> Unit) (:features :io :js-ffi :state)"],
     ['edit', 'def', 'app.comp.container/replay-container-tests!', '--input-format', 'json-ast', '--code',
@@ -75,10 +74,6 @@ try {
     ['edit', 'def', 'app.client/replay-auto-login-tests!', '--input-format', 'json-ast', '--code',
       JSON.stringify(['defn', 'replay-auto-login-tests!', [], ...autoLoginTests.map(test => test.code), '&unit'])],
     ['edit', 'schema', 'app.client/replay-auto-login-tests!', '--input-format', 'cirru', '--code',
-      "quote $ Fn (-> Unit) (:features :io :js-ffi :state)"],
-    ['edit', 'def', 'app.client/replay-render-operation-tests!', '--input-format', 'json-ast', '--code',
-      JSON.stringify(['defn', 'replay-render-operation-tests!', [], ...renderData.tests.map(test => test.code), '&unit'])],
-    ['edit', 'schema', 'app.client/replay-render-operation-tests!', '--input-format', 'cirru', '--code',
       "quote $ Fn (-> Unit) (:features :io :js-ffi :state)"],
     ['edit', 'def', 'app.comp.login/replay-login-tests!', '--input-format', 'json-ast', '--code',
       JSON.stringify(['defn', 'replay-login-tests!', [], ...loginTests.map(test => test.code), ...loginInputTests.map(test => test.code), ...loginValueTests.map(test => test.code), ...loginRequiredTests.map(test => test.code), '&unit'])],
@@ -106,14 +101,14 @@ try {
   console.log('Title optional-parameter contract passed on freshly generated JavaScript');
   const { event__GT_edn: toRespoEvent } = await loadReplayModule(output, 'respo.util.format');
   const clickEvent = toRespoEvent(new Event('click'));
-  const titleEvent = clickEvent.assoc('value', 'title-event');
+  const titleEvent = { ...clickEvent, value: 'title-event' };
   const titleDispatch = () => {};
   const titleCalls = [];
   const titleComponent = overview.comp_title('Title', core._PCT__$o__$o_(core.Option, core.turn_tag('none')), core._PCT__$o__$o_(core.Option, core.turn_tag('some'), (event, dispatch) => {
     titleCalls.push([event, dispatch]);
   }));
-  const titleTree = core.option_$o_unwrap(titleComponent.get('tree')).get(1);
-  const titleClick = titleTree.get('event').get(core.turn_tag('click'));
+  const titleTree = core.option_$o_unwrap(titleComponent.tree).fields[0];
+  const titleClick = titleTree.event.get(core.turn_tag('click'));
   assert.equal(titleClick(titleEvent, titleDispatch), undefined);
   assert.deepEqual(titleCalls, [[titleEvent, titleDispatch]]);
   // Inspect the generated host callbacks without mounting a browser or writing storage.
@@ -132,29 +127,29 @@ try {
   const loginComponent = login.comp_login(inputStates);
   const inputs = [];
   const visit = node => {
-    const value = node.get(1);
-    if (node.tag.value === 'component') {
-      const tree = value.get('tree');
-      if (tree.tag.value === 'some') visit(tree.get(1));
+    const value = node.fields[0];
+    if (node.tag === 'component') {
+      const tree = value.tree;
+      if (tree.tag === 'some') visit(tree.fields[0]);
       return;
     }
-    assert.equal(node.tag.value, 'element');
-    if (value.get('name').value === 'input') inputs.push(value);
-    for (const pair of core.listToArray(value.get('children'))) {
-      const child = pair.get('node');
-      if (child.tag.value === 'some') visit(child.get(1));
+    assert.equal(node.tag, 'element');
+    if (value.name === core.turn_tag('input')) inputs.push(value);
+    for (const pair of core.listToArray(value.children)) {
+      const child = pair.node;
+      if (child.tag === 'some') visit(child.fields[0]);
     }
   };
-  visit(core.option_$o_unwrap(loginComponent.get('tree')));
+  visit(core.option_$o_unwrap(loginComponent.tree));
   assert.equal(inputs.length, 2);
   for (const [index, field] of ['username', 'password'].entries()) {
-    const handler = inputs[index].get('event').get(core.turn_tag('input'));
+    const handler = inputs[index].event.get(core.turn_tag('input'));
     const calls = [];
-    assert.equal(handler(clickEvent.assoc('value', 'edited-value'), op => { calls.push(op); }), undefined);
+    assert.equal(handler({ ...clickEvent, value: 'edited-value' }, op => { calls.push(op); }), undefined);
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].tag.value, 'states');
-    assert.equal(calls[0].get(1), inputCursor, 'preserve the original mixed-key cursor');
-    const changed = calls[0].get(2);
+    assert.equal(calls[0].tag, 'states');
+    assert.equal(calls[0].fields[0], inputCursor, 'preserve the original mixed-key cursor');
+    const changed = calls[0].fields[1];
     assert.equal(changed.get(core.turn_tag('extra')), 'preserved', 'retain extra fields in the original state Map');
     assert.equal(changed.get(core.turn_tag(field)), 'edited-value');
     const other = field === 'username' ? 'password' : 'username';
@@ -164,7 +159,7 @@ try {
       assert.equal(inputStates.get(key), expected, 'preserve Tag/String/Number branches in the original tree');
     }
     const failure = new Error(`isolated ${field} dispatch failure`);
-    assert.throws(() => handler(clickEvent.assoc('value', 'changed'), () => { throw failure; }), error => error === failure);
+    assert.throws(() => handler({ ...clickEvent, value: 'changed' }, () => { throw failure; }), error => error === failure);
   }
   const notes = await loadReplayModule(output, 'app.comp.notes-page');
   const notesStates = core.parse_cirru_edn('{} (:cursor $ [] :notes |panel 7)');
@@ -176,9 +171,9 @@ try {
   const forwardedError = new Error('isolated keydown callback failure');
   const forwardedHandler = () => { throw forwardedError; };
   const keydownComponent = overview.comp_global_keydown(forwardedHandler);
-  const keydownNode = core.option_$o_unwrap(keydownComponent.get('tree'));
-  assert.equal(keydownNode.get(0).value, 'element');
-  const keydownHandler = keydownNode.get(1).get('event').get(core.parse_cirru_edn('do :keydown'));
+  const keydownNode = core.option_$o_unwrap(keydownComponent.tree);
+  assert.equal(keydownNode.tag, 'element');
+  const keydownHandler = keydownNode.fields[0].event.get(core.turn_tag('keydown'));
   assert.equal(keydownHandler, forwardedHandler, 'preserve the original typed callback');
   assert.throws(() => keydownHandler(clickEvent, () => {}), error => error === forwardedError);
   const globals = ['window', 'localStorage', 'document'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
@@ -215,7 +210,6 @@ try {
       },
     } });
     const client = await loadReplayModule(output, 'app.client');
-    client.replay_render_operation_tests_$x_();
     client.replay_auto_login_tests_$x_();
     values.set('timegrass', '[] |incomplete-credentials');
     client.replay_auto_login_tests_$x_();
@@ -262,7 +256,7 @@ try {
       else delete globalThis[name];
     }
   }
-  console.log('All 5 title, 4 task-sort, 2 login, 1 login input tree, 1 input-value group, 4 required-login, 3 required-route, 1 keydown, 8 container, 3 render-dispatch and automatic-login contracts passed; mixed-cursor input dispatch, extra state fields, forwarding and storage failure semantics preserved.');
+  console.log('All 5 title, 4 task-sort, 2 login, 1 login input tree, 1 input-value group, 4 required-login, 3 required-route, 1 keydown, 8 container and automatic-login contracts passed; mixed-cursor input dispatch, extra state fields, forwarding and storage failure semantics preserved.');
 
   for (const [argument, expectedStatus] of [
     [['Option', ':none'], 0],

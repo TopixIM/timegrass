@@ -22,7 +22,7 @@ try {
   await symlink(resolve('.calcit/modules'), join(directory, '.calcit/modules'), 'dir');
 
   const replayFunctions = [];
-  for (const target of ['app.comp.overview/comp-task', 'app.comp.history/comp-done-task', 'app.comp.notes-page/comp-note']) {
+  for (const target of ['app.comp.overview/comp-task', 'app.comp.history/comp-done-task']) {
     const { data } = JSON.parse(run(snapshot, 'query', 'def', target, '--format', 'json'));
     const test = data.tests.find(test => test.name === 'accepts-tag-string-number-state-branches');
     assert.ok(test, `Missing state-key regression: ${target}`);
@@ -39,8 +39,9 @@ try {
     replayFunctions.push(replay);
   }
 
-  // Full twig-container projections depend on native std date/dylib calls and run in the server suite.
-  for (const target of ['app.schema/load-database', 'app.comp.history/comp-history', 'app.schema/normalize-task-record', 'app.schema/decode-client-message', 'app.schema/decode-user-record', 'app.schema/decode-database', 'app.schema/decode-note-record', 'app.schema/decode-task-record', 'app.schema/decode-server-message', 'app.schema/validate-stored-users', 'app.schema/read-path', 'app.schema/decode-finished-task-view', 'app.comp.history/history-task-groups', 'app.comp.history/sort-finished-tasks', 'app.comp.overview/comp-overview', 'app.twig.container/twig-members', 'app.schema/decode-route-map', 'app.comp.profile/comp-profile', 'app.schema/decode-operation']) {
+  // Full twig-container and dynamic-boundary projections run in the native client/server test suites.
+  // Keep closed Typed Core IR JS replays plus direct JS adapter checks below.
+  for (const target of ['app.schema/load-database', 'app.schema/decode-user-record', 'app.schema/decode-note-record', 'app.schema/decode-task-record', 'app.schema/decode-finished-task-view', 'app.comp.history/history-task-groups', 'app.comp.history/sort-finished-tasks', 'app.comp.overview/comp-overview']) {
     const { data } = JSON.parse(run(snapshot, 'query', 'def', target, '--format', 'json'));
     assert.ok(data.tests.length > 0, `Missing attached boundary tests: ${target}`);
     const replay = `${target.split('/')[0]}/replay-${target.split('/')[1]}!`;
@@ -66,6 +67,7 @@ try {
         ['week-bounds', '2026', '37'],
         ['format-timestamp', '0', '|HH:mm'],
         ['decode-timestamp', '0'],
+        ['app.comp.notes-page/comp-note', ['assert-type', ['{}'], 'respo.schema/States'], ['assert-type', ['{}', [':time', '0'], [':text', '|ok']], ['Map', 'Tag', 'app.schema/DataValue']]],
         ...replayFunctions.map(target => [target]),
         '&unit'])],
     ['edit', 'schema', 'app.comp.navigation/expose-dayjs-checks!', '--input-format', 'cirru', '--code',
@@ -116,9 +118,9 @@ try {
   const task = (timestamp) => {
     const decoded = schema.decode_finished_task_view(
       _$n__$M_(tags['finished-time'], timestamp, tags.text, 'Done', tags.id, 'task-1'));
-    if (decoded.tag.value === 'err') throw new Error(decoded.get(1));
-    assert.equal(decoded.tag.value, 'ok');
-    return decoded.get(1);
+    if (decoded.tag === 'err') throw new Error(decoded.fields[0]);
+    assert.equal(decoded.tag, 'ok');
+    return decoded.fields[0];
   };
   const note = (timestamp) => _$n__$M_(tags.time, timestamp, tags.text, 'Note', tags.id, 'note-1');
 
@@ -148,20 +150,20 @@ try {
   const expectedWeek = dayjs().year(2026).week(37);
   const bounds = week_bounds(2026, 37);
   assert.equal(date_time_format, 'YYYY-MM-DDTHH:mm:ss ZZ');
-  assert.equal(bounds.nthAt(1, tags.start), expectedWeek.startOf('week').format(date_time_format));
-  assert.equal(bounds.nthAt(0, tags.end), expectedWeek.endOf('week').format(date_time_format));
+  assert.equal(bounds.start, expectedWeek.startOf('week').format(date_time_format));
+  assert.equal(bounds.end, expectedWeek.endOf('week').format(date_time_format));
   assert.throws(() => week_bounds(Number.NaN, 37), /Invalid-dayjs-week/);
 
   const currentRoute = current_history_route();
-  assert.equal(core._$n_enum_$o_nth(currentRoute, 0).value, 'history');
-  const currentBounds = core._$n_enum_$o_nth(currentRoute, 1);
-  assert.match(currentBounds.nthAt(1, tags.start), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2} [+-]\d{4}$/);
-  assert.match(currentBounds.nthAt(0, tags.end), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2} [+-]\d{4}$/);
+  assert.equal(currentRoute.tag, 'history');
+  const currentBounds = currentRoute.fields[0];
+  assert.match(currentBounds.start, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2} [+-]\d{4}$/);
+  assert.match(currentBounds.end, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2} [+-]\d{4}$/);
 
   const expectedDate = dayjs('2026-09-14');
   const labels = date_labels('2026-09-14');
-  assert.equal(labels.nthAt(2, tags.weekday), expectedDate.format('ddd'));
-  assert.equal(labels.nthAt(1, tags.week), expectedDate.week());
+  assert.equal(labels.weekday, expectedDate.format('ddd'));
+  assert.equal(labels.week, expectedDate.week());
   console.log('Typed dayjs adapter checks passed on generated JavaScript.');
 } finally {
   await rm(directory, { recursive: true, force: true });

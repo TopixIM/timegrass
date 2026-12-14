@@ -14,7 +14,7 @@
     "check-dayjs-adapter": "node check-dayjs-adapter.mjs",
     "check-title-contract": "node check-title-contract.mjs",
     "check-session-messages": "node check-session-messages.mjs",
-    "check-typed-database": "calcit calcit.cirru --entry server --emit-path .calcit/js-server js && node check-typed-database.mjs",
+    "check-typed-database": "calcit calcit.cirru --entry server --init-fn app.updater/updater --reload-fn app.schema/load-database --emit-path .calcit/js-server js && calcit calcit.cirru --entry server --init-fn app.twig.user/twig-user --reload-fn app.twig.user/twig-user --emit-path .calcit/js-twig-user js && node check-typed-database.mjs",
     "compile-page": "calcit calcit.cirru js",
     "build-wasi": "calcit calcit.cirru wasi --world realtime --entry wasi-server --emit-path .calcit/wasi-out",
     "run-wasi-server": "yarn build-wasi && calcit calcit.cirru --entry wasi-host",
@@ -29,7 +29,7 @@
   "author": "jiyinyiyong",
   "license": "MIT",
   "dependencies": {
-    "@calcit/procs": "0.61.0",
+    "@calcit/procs": "0.62.0",
     "dayjs": "^1.11.23",
     "nanoid": "^6.0.1"
   },
