@@ -56,7 +56,7 @@ try {
     const updated = remove_message(db, id, 7, 'op-1', 1);
     const projected = database_to_map(updated);
     const sessions = projected.get(tags.sessions);
-    assert.equal(sessions.get(7).get(tags.messages).get('m1'), null);
+    assert.equal(sessions.get(7).get(tags.messages).get('m1'), undefined);
     assert.equal(sessions.get(7).get(tags.messages).get('m2').get(init_tags(['text']).text), 'keep');
     assert.deepEqual(sessions.get(8), database_to_map(db).get(tags.sessions).get(8));
     assert.equal(projected.get(tags.today), '2026-09-26');
