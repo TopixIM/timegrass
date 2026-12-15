@@ -10,7 +10,7 @@
     :server $ {} (:description "||Realtime server") (:init-fn 'app.server/main!) (:mode :native) (:reload-fn 'app.server/reload!) (:target :native)
       :feature-policy $ {}
       :modules $ [] |recollect/ |cumulo-util.calcit/ |cumulo-reel.calcit/ |calcit.std/ |calcit-wss/
-      :type-slots $ {}
+      :type-slots $ {} $ :dispatch-op 'app.schema/Op
     :wasi-host $ {} (:description |) (:init-fn 'app.wasi-host/main!) (:mode :native) (:reload-fn 'app.wasi-host/reload!) (:target :native)
       :feature-policy $ {}
       :modules $ [] |calcit-wss/ |calcit.std/
@@ -24,6 +24,10 @@
       :defs $ {}
         '*connected? $ %{} 'CodeEntry (:doc "|Whether the active ws-edn generation is open.")
           :code $ quote $ defref *connected? false
+          :examples $ []
+          :schema $ quote $ Ref Bool
+        '*mounted? $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *mounted? false
           :examples $ []
           :schema $ quote $ Ref Bool
         '*states $ %{} 'CodeEntry (:doc |)
@@ -106,6 +110,7 @@
                     do
                       reset! *store $ ReadyProjection :store decoded-store
                       reset! *sync-revision revision
+                      notify-render!
                       ack-sync! revision
                   (:err error)
                     do
@@ -118,7 +123,7 @@
                           console-error! $ str "|Invalid patched projection: " reason
                       request-snapshot!
           :examples $ []
-          :schema $ quote $ Fn Number Number (List TwigChange) (-> Unit) (:features :state)
+          :schema $ quote $ Fn Number Number (List TwigChange) (-> Unit) (:features :io :state)
         'choose-recovery-action $ %{} 'CodeEntry
           :doc "|Choose whether a visible online page should reconnect or create a client."
           :code $ quote $ defn choose-recovery-action (connected? has-client? visible? online?)
@@ -154,11 +159,13 @@
                 ws-url $ if config/dev? (str |ws:// host |: port) |wss://timegrass.topix.im/ws
               js/console.info |[connection] |opening ws-url
               reset! *store $ OfflineProjection :initial
+              notify-render!
               reset! *ws-client $ Some $ ws-connect! ws-url
                 {}
                   :on-open $ fn (event) (js/console.info |[connection] |open ws-url) (reset! *connected? true) (request-snapshot!) (send-activity!) (simulate-login!)
                   :on-close $ fn (event) (reset! *connected? false)
                     reset! *store $ OfflineProjection :offline
+                    notify-render!
                     js/console.error |[connection] |closed ws-url
                   :on-data on-server-data
                   :heartbeat-timeout-ms 75000
@@ -173,7 +180,9 @@
                 str $ &enum:nth op 0
             match op
               (:states cursor s)
-                reset! *states $ update-states @*states cursor s
+                do
+                  reset! *states $ update-states @*states cursor s
+                  notify-render!
               (:effect/connect) (connect!)
               _ $ ws-send! $ schema/client-message-to-wire (schema/ClientMessage :dispatch op)
             , &unit
@@ -289,10 +298,9 @@
               dayjs-host .extend! plugin
             println "|Running mode:" $ if config/dev? |dev |release
             if config/dev? $ calcit.js/load-console-formatter!
+            reset! *mounted? true
             render-app!
             connect!
-            add-watch! *store :changes render-on-state-change!
-            add-watch! *states :changes render-on-state-change!
             on-page-touch $ fn ()
               match @*store
                 (OfflineProjection offline)
@@ -318,6 +326,12 @@
             (query-selector |.app) .unwrap
           :examples $ []
           :schema $ quote respo.dom/DomElement
+        'notify-render! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn notify-render! ()
+            when @*mounted? $ render-app!
+            , &unit
+          :examples $ []
+          :schema $ quote $ Fn (-> Unit) (:features :io :state)
         'on-server-data $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn on-server-data (data)
             match (schema/decode-server-message-edn data)
@@ -327,6 +341,7 @@
                     do
                       reset! *store $ ReadyProjection :store store
                       reset! *sync-revision revision
+                      notify-render!
                       ack-sync! revision
                   (:patch base-revision revision changes) (apply-server-patch! base-revision revision changes)
                   (:effect/pong) &unit
@@ -365,7 +380,7 @@
               if
                 .some? $ nil->option client-errors
                 show-hud! |error $ str client-errors
-                do (show-hud! |inactive nil) (remove-watch! *store :changes) (remove-watch! *states :changes) (clear-cache!) (render-app!) (add-watch! *store :changes render-on-state-change!) (add-watch! *states :changes render-on-state-change!) (ws-set-on-data! on-server-data) (println "|Code updated.")
+                do (show-hud! |inactive nil) (clear-cache!) (render-app!) (ws-set-on-data! on-server-data) (println "|Code updated.")
             , &unit
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
@@ -389,10 +404,6 @@
                 dispatch! op
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :state)
-        'render-on-state-change! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn render-on-state-change! (value previous) (render-app!)
-          :examples $ []
-          :schema $ quote $ Fn T T (-> Unit) (:generics T) (:features :io :js-ffi :state)
         'request-snapshot! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn request-snapshot! ()
             ws-send! $ schema/client-message-to-wire $ schema/ClientMessage :sync/resume @*sync-revision
@@ -3548,8 +3559,8 @@
                     (:none) (decode-map-as nil Number)
               (:none)
                 match (calcit.core/get task :created-time)
-                  (:some value) (decode-map-as value 'Number)
-                  (:none) (decode-map-as nil 'Number)
+                  (:some value) (decode-map-as value Number)
+                  (:none) (decode-map-as nil Number)
           :examples $ []
           :schema $ quote $ Fn (Map Tag V) (-> Number) (:generics V)
           :tests $ []
@@ -3587,7 +3598,8 @@
                   newer $ {} (:id |newer) (:created-time 200)
                   touched $ {} (:id |touched) (:created-time 10) (:touched-time 300)
                 assert= ([] touched newer older)
-                  &list:sort-by ([] older touched newer) task-sort-key
+                  &list:sort-by ([] older touched newer)
+                    fn (task) (task-sort-key task)
               :tags $ #{} :client :task-sort-contract
             %{} 'TestEntry
               :name |preserves-full-errors-and-unselected-created-time
