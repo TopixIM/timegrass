@@ -534,6 +534,10 @@
             recollect.edn-diff :refer $ TwigChange TwigKey TwigVal TwigPatchError try-patch-twig-val twig-patch-error-message
     'app.comp.container $ %{} 'FileEntry
       :defs $ {}
+        'OfflineStatus $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defenum OfflineStatus (:initial) (:offline)
+          :examples $ []
+          :schema $ quote EnumDef
         'comp-container $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-container (states store)
             let
@@ -697,8 +701,8 @@
                       assert=
                         [] $ [] :inner-text expected
                         :attrs label
-                check-offline nil (:: :initial) |Loading...
-                check-offline 7 (:: :offline) "|Socket broken! Click to retry."
+                check-offline None (OfflineStatus :initial) |Loading...
+                check-offline 7 (OfflineStatus :offline) "|Socket broken! Click to retry."
               :tags $ #{} :container-contract :js
             %{} 'TestEntry (:name |preserves-unknown-route-and-extra-fields)
               :code $ quote $ let
