@@ -63,10 +63,15 @@
           :schema $ quote EnumDef
         'DayjsFactoryHost $ %{} 'CodeEntry (:doc |)
           :code $ quote $ deftrait DayjsFactoryHost
-            .extend! $ Fn app.client/DayjsFactoryHost JsObject $ -> Unit
+            .extend! $ Fn app.client/DayjsFactoryHost app.client/DayjsPluginHost $ -> Unit
           :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
             :names $ {} $ :extend! |extend
+          :schema $ quote Trait
+        'DayjsPluginHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait DayjsPluginHost
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
         'NavigatorConnectionHost $ %{} 'CodeEntry (:doc |)
           :code $ quote $ deftrait NavigatorConnectionHost (:onLine 'Bool)
@@ -232,7 +237,7 @@
               :code $ quote $ let
                   saved @*states
                   rejected $ try
-                    do (dispatch-render-operation! nil) false
+                    do (dispatch-render-operation! |invalid) false
                     fn (message) (starts-with? message "|Expected application operation enum")
                 assert= true rejected
                 assert= true $ try
@@ -294,7 +299,7 @@
           :code $ quote $ defn main! ()
             let
                 dayjs-host $ js-cast dayjs 'DayjsFactoryHost
-                plugin $ unsafe-coerce week-of-year JsObject
+                plugin $ js-cast week-of-year 'DayjsPluginHost
               dayjs-host .extend! plugin
             println "|Running mode:" $ if config/dev? |dev |release
             if config/dev? $ calcit.js/load-console-formatter!
@@ -380,7 +385,7 @@
               if
                 .some? $ nil->option client-errors
                 show-hud! |error $ str client-errors
-                do (show-hud! |inactive nil) (clear-cache!) (render-app!) (ws-set-on-data! on-server-data) (println "|Code updated.")
+                do (show-hud! |inactive |) (clear-cache!) (render-app!) (ws-set-on-data! on-server-data) (println "|Code updated.")
             , &unit
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
@@ -398,7 +403,7 @@
                     (:some value)
                       comp-container value $ :store ready
                     (:none)
-                      comp-container nil $ :store ready
+                      comp-container None $ :store ready
               fn (op)
                 hint-fn $ Fn schema/Op $ -> Unit
                 dispatch! op
@@ -554,11 +559,11 @@
                           (:none) (read-session-router)
                       logged-in? $ match (calcit.core/get store :logged-in?)
                         (:some value) (decode-map-as value 'Bool)
-                        (:none) (decode-map-as nil 'Bool)
+                        (:none) (decode-map-as None 'Bool)
                       count-members $ decode-map-as (get store :count) (Option Number)
                       route-name $ match (calcit.core/get router :name)
                         (:some value) (decode-map-as value 'Tag)
-                        (:none) (decode-map-as nil 'Tag)
+                        (:none) (decode-map-as None 'Tag)
                     div
                       {} $ :class-name css-container
                       comp-navigation logged-in? count-members route-name
@@ -568,7 +573,7 @@
                             comp-overview (>> states :overview)
                               match (calcit.core/get store :today)
                                 (:some value) (decode-map-as value 'String)
-                                (:none) (decode-map-as nil 'String)
+                                (:none) (decode-map-as None 'String)
                               match
                                 get-in router $ [] :data :tasks
                                 (:ok v)
@@ -599,7 +604,7 @@
                                 (:some value)
                                   decode-map-as value $ Map String $ Map Tag Dynamic
                                 (:none)
-                                  decode-map-as nil $ Map String $ Map Tag Dynamic
+                                  decode-map-as None $ Map String $ Map Tag Dynamic
                               match
                                 get-in session $ [] :router :data
                                 (:ok v)
@@ -613,12 +618,12 @@
                                 (:some value)
                                   decode-map-as value $ Map Tag Dynamic
                                 (:none)
-                                  decode-map-as nil $ Map Tag Dynamic
+                                  decode-map-as None $ Map Tag Dynamic
                               match (calcit.core/get router :data)
                                 (:some value)
                                   decode-map-as value $ Map Number String
                                 (:none)
-                                  decode-map-as nil $ Map Number String
+                                  decode-map-as None $ Map Number String
                             , respo.schema/ChildNode
                           _ $ assert-type
                             <> $ str "|404 page:" router
@@ -635,7 +640,7 @@
                           (:some value)
                             decode-map-as value $ Map String Dynamic
                           (:none)
-                            decode-map-as nil $ Map String Dynamic
+                            decode-map-as None $ Map String Dynamic
                         {}
                         fn (info d!)
                           hint-fn $ Fn (Map Tag respo-message.schema/MessageField)
@@ -652,7 +657,7 @@
                         Some $ comp-reel
                           match (calcit.core/get store :reel-length)
                             (:some value) (decode-map-as value 'Number)
-                            (:none) (decode-map-as nil 'Number)
+                            (:none) (decode-map-as None 'Number)
                           {}
                         , None
               if (enum? store)
@@ -958,7 +963,7 @@
                   (:some value)
                     decode-map-as value $ List app.schema/StateKey
                   (:none)
-                    decode-map-as nil $ List app.schema/StateKey
+                    decode-map-as None $ List app.schema/StateKey
                 default-state $ assoc
                   assert-type ({}) (Map schema/DataValue schema/DataValue)
                   , :show-menu? false
@@ -2108,7 +2113,7 @@
               :tags $ #{} :unit
             %{} 'TestEntry (:name |rejects-nil)
               :code $ quote $ assert= true
-                result:err? $ decode-timestamp nil
+                result:err? $ decode-timestamp None
               :tags $ #{} :unit
         'format-timestamp $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn format-timestamp (timestamp pattern)
@@ -2194,7 +2199,7 @@
           :doc "|Render a legacy note Map. Prompt options retain the old nullable initial-value validation; timestamp validation then precedes visible-text validation, and callback-only IDs are decoded only when the action runs. Do not replace the prompt boundary with an eager String decoder."
           :code $ quote $ defcomp comp-note (states note)
             let
-                edit-plugin $ use-prompt (>> states :edit)
+                edit-plugin $ use-prompt-with (>> states :edit)
                   let
                       base $ assert-type ({}) (Map Tag schema/DataValue)
                       common $ -> base (assoc :text "|Update note:") (assoc :multiline? true)
@@ -2202,12 +2207,14 @@
                       (:some value)
                         assoc common :initial $ decode-map-as value schema/DataValue
                       (:none) (assoc common :initial None)
-                remove-plugin $ use-confirm (>> states :remove)
+                  fn (c s) (schema/Op :states c s)
+                remove-plugin $ use-confirm-with (>> states :remove)
                   {} $ :text "|Sure to delete note?"
+                  fn (c s) (schema/Op :states c s)
                 note-time $ match
                   match (calcit.core/get note :time)
                     (:some value) (decode-timestamp value)
-                    (:none) (decode-timestamp nil)
+                    (:none) (decode-timestamp None)
                   (:ok value) value
                   (:err message) (raise message)
               div
@@ -2234,10 +2241,10 @@
                           :features :io :state
                         .show edit-plugin d! $ fn (result)
                           hint-fn $ Fn String $ -> Unit
-                          d! $ :: :note/edit $ schema/NoteEdit :id
+                          d! $ schema/Op :note/edit $ schema/NoteEdit :id
                             match (calcit.core/get note :id)
                               (:some value) (decode-map-as value 'String)
-                              (:none) (decode-map-as nil 'String)
+                              (:none) (decode-map-as None 'String)
                             , :text (decode-map-as result 'String)
                           , &unit
                         , &unit
@@ -2251,13 +2258,13 @@
                           :features :io :state
                         .show remove-plugin d! $ fn ()
                           hint-fn $ Fn $ -> Unit
-                          d! $ :: :note/remove $ match (calcit.core/get note :id)
+                          d! $ schema/Op :note/remove $ match (calcit.core/get note :id)
                             (:some value) (decode-map-as value 'String)
-                            (:none) (decode-map-as nil 'String)
+                            (:none) (decode-map-as None 'String)
                           , &unit
                 <> $ match (calcit.core/get note :text)
                   (:some value) (decode-map-as value 'String)
-                  (:none) (decode-map-as nil 'String)
+                  (:none) (decode-map-as None 'String)
                 .render edit-plugin
                 .render remove-plugin
           :examples $ []
@@ -2359,8 +2366,9 @@
                   , 'app.schema/NotesRoute
                 year $ :year route
                 month $ :month route
-                add-plugin $ use-prompt (>> states :add)
+                add-plugin $ use-prompt-with (>> states :add)
                   {} (:text "|Add note about today's work:") (:multiline? true)
+                  fn (c s) (schema/Op :states c s)
               div
                 {} (:class-name css/expand)
                   :style $ {} $ :padding 16
@@ -2385,7 +2393,7 @@
                             :features :io :state
                           .show add-plugin d! $ fn (result)
                             hint-fn $ Fn String $ -> Unit
-                            d! $ :: :note/add result
+                            d! $ schema/Op :note/add result
                             , &unit
                           , &unit
                     div
@@ -2436,7 +2444,7 @@
                                 note-time $ match
                                   match (calcit.core/get note :time)
                                     (:some value) (decode-timestamp value)
-                                    (:none) (decode-timestamp nil)
+                                    (:none) (decode-timestamp None)
                                   (:ok value) value
                                   (:err message) (raise message)
                               format-timestamp note-time |MM-DD
@@ -2463,7 +2471,7 @@
                                           note-time $ match
                                             match (calcit.core/get note :time)
                                               (:some value) (decode-timestamp value)
-                                              (:none) (decode-timestamp nil)
+                                              (:none) (decode-timestamp None)
                                             (:ok value) value
                                             (:err message) (raise message)
                                         negate note-time
@@ -2537,10 +2545,10 @@
             respo.core :refer $ defcomp list-> >> <> span div button a
             respo.comp.space :refer $ =<
             app.config :as config
-            respo-alerts.core :refer $ use-prompt use-confirm
             feather.core :refer $ comp-i comp-icon
             |dayjs :default dayjs
             app.comp.navigation :refer $ format-timestamp decode-timestamp
+            respo-alerts.core :refer $ use-prompt-with use-confirm-with
     'app.comp.overview $ %{} 'FileEntry
       :defs $ {}
         'TaskMenuAction $ %{} 'CodeEntry (:doc |)
@@ -2609,19 +2617,20 @@
                   hint-fn $ Fn String (Map Tag TaskValue) (-> Bool)
                   not $ match (calcit.core/get task :pending?)
                     (:some value) (decode-map-as value 'Bool)
-                    (:none) (decode-map-as nil 'Bool)
+                    (:none) (decode-map-as None 'Bool)
                 pending-tasks $ .filter-kv tasks $ fn (key task)
                   hint-fn $ Fn String (Map Tag TaskValue) (-> Bool)
                   match (calcit.core/get task :pending?)
                     (:some value) (decode-map-as value 'Bool)
-                    (:none) (decode-map-as nil 'Bool)
-                create-plugin $ use-prompt (>> states :create)
+                    (:none) (decode-map-as None 'Bool)
+                create-plugin $ use-prompt-with (>> states :create)
                   {} $ :text "|Create new task:"
+                  fn (c s) (schema/Op :states c s)
                 cursor $ match (get states :cursor)
                   (:some value)
                     decode-map-as value $ List app.schema/StateKey
                   (:none)
-                    decode-map-as nil $ List app.schema/StateKey
+                    decode-map-as None $ List app.schema/StateKey
                 state $ let
                     default-state $ assoc
                       assert-type ({}) (Map schema/DataValue schema/DataValue)
@@ -2658,7 +2667,7 @@
                             :features :io :state
                           .show create-plugin d! $ fn (result)
                             hint-fn $ Fn String $ -> Unit
-                            d! $ :: :task/create-working result
+                            d! $ schema/Op :task/create-working result
                             , &unit
                           , &unit
                       assert-type None $ Option $ Fn respo.schema/RespoEvent
@@ -2678,7 +2687,7 @@
                             , |
                         .show create-plugin d! $ fn (result)
                           hint-fn $ Fn String $ -> Unit
-                          d! $ :: :task/create-working result
+                          d! $ schema/Op :task/create-working result
                           , &unit
                       , &unit
                     div
@@ -2701,7 +2710,7 @@
                             let[] (k task) pair $ [] k $ comp-task
                               >> states $ match (calcit.core/get task :id)
                                 (:some value) (decode-map-as value 'String)
-                                (:none) (decode-map-as nil 'String)
+                                (:none) (decode-map-as None 'String)
                               , task :working
                       , respo.schema/ChildNode
                   if
@@ -2713,7 +2722,7 @@
                           hint-fn $ Fn respo.schema/RespoEvent
                             Fn schema/Op $ -> Unit
                             -> Unit
-                          d! $ :: :states cursor $ assoc state :show-later?
+                          d! $ schema/Op :states cursor $ assoc state :show-later?
                             not $ match (get state :show-later?)
                               (:some v)
                                 match v
@@ -2736,7 +2745,7 @@
                               let[] (k task) pair $ [] k $ comp-task
                                 >> states $ match (calcit.core/get task :id)
                                   (:some value) (decode-map-as value 'String)
-                                  (:none) (decode-map-as nil 'String)
+                                  (:none) (decode-map-as None 'String)
                                 , task :pending
                         div
                           {}
@@ -2883,7 +2892,7 @@
                     check-prefix! (assoc base :cursor value) "|[Respo] expected states cursor as a list, got:"
                     , &unit
                 match
-                  try-decode-map-as nil $ List app.schema/StateKey
+                  try-decode-map-as None $ List app.schema/StateKey
                   (:err message) (check-prefix! base message)
                   (:ok _) (raise |Expected-missing-cursor-error)
                 check-value! None
@@ -2989,7 +2998,7 @@
                   (:some value)
                     decode-map-as value $ List app.schema/StateKey
                   (:none)
-                    decode-map-as nil $ List app.schema/StateKey
+                    decode-map-as None $ List app.schema/StateKey
                 default-state $ assoc
                   assert-type ({}) (Map schema/DataValue schema/DataValue)
                   , :menu? false
@@ -3013,13 +3022,15 @@
                       (Bool b) b
                       _ false
                   (:none) false
-                update-plugin $ use-prompt (>> states :drafter)
+                update-plugin $ use-prompt-with (>> states :drafter)
                   {} (:text "|Task content:")
                     :initial $ :text decoded-task
                     :placeholder |task...
                     :button-text |Edit
-                delete-plugin $ use-confirm (>> states :delete)
+                  fn (c s) (schema/Op :states c s)
+                delete-plugin $ use-confirm-with (>> states :delete)
                   {} $ :text "|Sure to remove task:"
+                  fn (c s) (schema/Op :states c s)
                 task-id $ :id decoded-task
               div
                 {} (:class-name css-task-base)
@@ -3550,17 +3561,15 @@
             negate $ match (calcit.core/get task :touched-time)
               (:some value)
                 if
-                  and
-                    .some? $ nil->option value
-                    not $ &= value false
-                  decode-map-as value Number
+                  or (&= value None) (&= value false)
                   match (calcit.core/get task :created-time)
-                    (:some value) (decode-map-as value Number)
-                    (:none) (decode-map-as nil Number)
+                    (:some v) (decode-map-as v Number)
+                    (:none) (decode-map-as None Number)
+                  decode-map-as value Number
               (:none)
                 match (calcit.core/get task :created-time)
-                  (:some value) (decode-map-as value Number)
-                  (:none) (decode-map-as nil Number)
+                  (:some v) (decode-map-as v Number)
+                  (:none) (decode-map-as None Number)
           :examples $ []
           :schema $ quote $ Fn (Map Tag V) (-> Number) (:generics V)
           :tests $ []
@@ -3569,7 +3578,7 @@
                 assert= -200 $ task-sort-key $ {} (:touched-time 200) (:created-time 100)
                 assert= 0 $ task-sort-key $ {} (:touched-time 0) (:created-time 100)
                 assert= 5 $ task-sort-key $ {} (:touched-time -5) (:created-time 100)
-                assert= -100 $ task-sort-key $ {} (:touched-time nil) (:created-time 100)
+                assert= -100 $ task-sort-key $ {} (:touched-time None) (:created-time 100)
                 assert= -100 $ task-sort-key $ {} (:touched-time false) (:created-time 100)
                 assert= -100 $ task-sort-key $ {} (:created-time 100)
                 assert= -200 $ task-sort-key $ {} (:touched-time 200) (:created-time |unused)
@@ -3604,7 +3613,7 @@
             %{} 'TestEntry
               :name |preserves-full-errors-and-unselected-created-time
               :code $ quote $ do
-                match (try-decode-map-as nil 'Number)
+                match (try-decode-map-as None 'Number)
                   (:err message)
                     assert= message $ try
                       task-sort-key $ {}
@@ -3619,7 +3628,7 @@
                 match (try-decode-map-as false 'Number)
                   (:err message)
                     assert= message $ try
-                      task-sort-key $ {} (:touched-time nil) (:created-time false)
+                      task-sort-key $ {} (:touched-time None) (:created-time false)
                       fn (failure) failure
                   (:ok _) (raise |Expected-invalid-time)
                 match (try-decode-map-as | 'Number)
@@ -3650,10 +3659,10 @@
             respo.comp.space :refer $ =<
             app.config :as config
             app.style :as style
-            respo-alerts.core :refer $ comp-prompt comp-modal comp-modal-menu use-prompt use-confirm
             feather.core :refer $ comp-i comp-icon
             |dayjs :default dayjs
             |copy-text-to-clipboard :default copy!
+            respo-alerts.core :refer $ comp-prompt comp-modal comp-modal-menu use-prompt-with use-confirm-with
     'app.comp.profile $ %{} 'FileEntry
       :defs $ {}
         'comp-profile $ %{} 'CodeEntry (:doc |)
@@ -3668,9 +3677,9 @@
                     :style $ {} (:font-size 32) (:font-weight 100)
                   <> $ match (get user :name)
                     (:some raw)
-                      match (nil->option raw)
-                        (:some value) (str "|Hello! " value)
-                        (:none) "|Hello! "
+                      match (try-decode-map-as raw String)
+                        (:ok value) (str "|Hello! " value)
+                        (:err _) "|Hello! "
                     (:none) "|Hello! "
                 respo.comp.space/space-y 16
                 div
@@ -3992,7 +4001,7 @@
           :code $ quote $ defn assoc-legacy-optional (data key field)
             match field
               (:some value) (assoc data key value)
-              (:none) (assoc data key nil)
+              (:none) (assoc data key None)
           :examples $ []
           :schema $ quote $ Fn (Map Tag Dynamic) Tag (Option T)
             -> $ Map Tag Dynamic
@@ -4056,7 +4065,7 @@
           :code $ quote $ defn decode-client-message (data)
             let
                 message $ if (enum? data)
-                  assoc data 0 $ normalize-enum-head $ .unwrap (nth data 0)
+                  assoc data 0 $ normalize-enum-head $ &enum:nth data 0
                   , data
               match message
                 (:sync/active revision)
@@ -4215,13 +4224,13 @@
               :tags $ #{} :server
             %{} 'TestEntry (:name |rejects-malformed-fields)
               :code $ quote $ do
-                assert= (Result :err "|storage.cirru expected Map") (decode-database nil)
+                assert= (Result :err "|storage.cirru expected Map") (decode-database None)
                 assert= (Result :err "|storage.cirru/:today expected String")
                   decode-database $ {} $ :today 3
                 assert= (Result :err "|storage.cirru/:users expected Map")
                   decode-database $ {} $ :users []
                 assert= (Result :err "|storage.cirru/:sessions expected Map")
-                  decode-database $ {} $ :sessions nil
+                  decode-database $ {} $ :sessions None
               :tags $ #{} :server
             %{} 'TestEntry (:name |drops-runtime-sessions-but-keeps-users)
               :code $ quote $ assert= true
@@ -4245,18 +4254,7 @@
             %{} 'TestEntry (:name |loads-legacy-edn-user-with-nested-nil)
               :code $ quote $ assert= true
                 let
-                    legacy $ {} (:today |2026-09-25)
-                      :sessions $ {}
-                      :users $ {} $ |u1
-                        {} (:id |u1) (:name |Alice) (:nickname nil) (:avatar nil) (:password nil)
-                          :notes $ {} $ |n1
-                            {} (:id |n1) (:text |hello) (:time 42) (:updated-time nil)
-                          :tasks $ {}
-                            :working $ {} $ |t1
-                              {} (:id |t1) (:text |work) (:detail |) (:pending? false) (:created-time nil)
-                            :pending $ {}
-                            :finished $ {}
-                    persisted $ format-cirru-edn legacy
+                    persisted "|{} (:today |2026-09-25) (:sessions ({})) (:users ({} (|u1 ({} (:id |u1) (:name |Alice) (:nickname nil) (:avatar nil) (:password nil) (:notes ({} (|n1 ({} (:id |n1) (:text |hello) (:time 42) (:updated-time nil))))) (:tasks ({} (:working ({} (|t1 ({} (:id |t1) (:text |work) (:detail |) (:pending? false) (:created-time nil))))) (:pending ({})) (:finished ({}))))))))"
                   match
                     decode-database $ edn->data-value $ .unwrap (edn:parse persisted)
                     (:ok db)
@@ -4295,13 +4293,13 @@
             %{} 'TestEntry (:name |rejects-present-nil-in-original-field-order)
               :code $ quote $ do
                 assert= (Result :err "|storage.cirru/:today expected String")
-                  decode-database $ {} (:today nil) (:sessions 7) (:users false)
+                  decode-database $ {} (:today None) (:sessions 7) (:users false)
                 assert= (Result :err "|storage.cirru/:sessions expected Map")
-                  decode-database $ {} (:today |) (:sessions nil) (:users false)
+                  decode-database $ {} (:today |) (:sessions None) (:users false)
                 assert= (Result :err "|storage.cirru/:users expected Map")
                   decode-database $ {} (:today |)
                     :sessions $ {}
-                    :users nil
+                    :users None
               :tags $ #{} :server
             %{} 'TestEntry (:name |preserves-present-empty-today)
               :code $ quote $ match
@@ -4367,7 +4365,7 @@
             %{} 'TestEntry (:name |keeps-only-history-fields)
               :code $ quote $ assert= true
                 match
-                  decode-finished-task-view $ {} (:id |task-1) (:text |Done) (:finished-time 1735689600000) (:detail |unrelated) (:pending? false) (:created-time nil)
+                  decode-finished-task-view $ {} (:id |task-1) (:text |Done) (:finished-time 1735689600000) (:detail |unrelated) (:pending? false) (:created-time None)
                   (:ok task)
                     and
                       = |task-1 $ :id task
@@ -4386,7 +4384,7 @@
             %{} 'TestEntry (:name |rejects-nil-finished-time)
               :code $ quote $ assert= true
                 match
-                  decode-finished-task-view $ {} (:id |task-1) (:text |Done) (:finished-time nil)
+                  decode-finished-task-view $ {} (:id |task-1) (:text |Done) (:finished-time None)
                   (:err message) (starts-with? message "|decode-map-as failed at $.finished-time:")
                   (:ok _) false
               :tags $ #{} :client
@@ -4431,7 +4429,7 @@
             %{} 'TestEntry (:name |legacy-nil-update-to-option)
               :code $ quote $ assert= true
                 match
-                  decode-note-record $ {} (:id |n1) (:text |hello) (:time 42) (:updated-time nil)
+                  decode-note-record $ {} (:id |n1) (:text |hello) (:time 42) (:updated-time None)
                   (:ok note)
                     and
                       = |n1 $ :id note
@@ -4452,7 +4450,7 @@
           :code $ quote $ defn decode-operation (data)
             let
                 op $ if (enum? data)
-                  assoc data 0 $ normalize-enum-head $ .unwrap (nth data 0)
+                  assoc data 0 $ normalize-enum-head $ &enum:nth data 0
                   , data
               match op
                 (:today value)
@@ -4470,7 +4468,7 @@
                       decoded-id $ if (map? value)
                         match (calcit.core/get value :id)
                           (:some value) (try-decode-map-as value 'String)
-                          (:none) (try-decode-map-as nil 'String)
+                          (:none) (try-decode-map-as None 'String)
                         try-decode-map-as value 'String
                     match decoded-id
                       (:ok message-id)
@@ -4602,7 +4600,7 @@
               :tags $ #{} :server
             %{} 'TestEntry (:name |rejects-today-nil)
               :code $ quote $ assert= true
-                result:err? $ decode-operation $ :: :today nil
+                result:err? $ decode-operation $ :: :today None
               :tags $ #{} :server
             %{} 'TestEntry (:name |accepts-note-add-string)
               :code $ quote $ assert=
@@ -4615,7 +4613,7 @@
               :tags $ #{} :server
             %{} 'TestEntry (:name |rejects-note-add-nil)
               :code $ quote $ assert= true
-                result:err? $ decode-operation $ :: :note/add nil
+                result:err? $ decode-operation $ :: :note/add None
               :tags $ #{} :server
             %{} 'TestEntry (:name |accepts-note-remove-string)
               :code $ quote $ assert=
@@ -4628,7 +4626,7 @@
               :tags $ #{} :server
             %{} 'TestEntry (:name |rejects-note-remove-nil)
               :code $ quote $ assert= true
-                result:err? $ decode-operation $ :: :note/remove nil
+                result:err? $ decode-operation $ :: :note/remove None
               :tags $ #{} :server
             %{} 'TestEntry (:name |accepts-typed-task-text-and-ids)
               :code $ quote $ do
@@ -4653,11 +4651,11 @@
               :tags $ #{} :server
             %{} 'TestEntry (:name |rejects-non-string-task-payloads)
               :code $ quote $ do
-                assert= true $ result:err? $ decode-operation (:: :task/create-working nil)
+                assert= true $ result:err? $ decode-operation (:: :task/create-working None)
                 assert= true $ result:err? $ decode-operation (:: :task/remove-working 7)
-                assert= true $ result:err? $ decode-operation (:: :task/finish-working nil)
+                assert= true $ result:err? $ decode-operation (:: :task/finish-working None)
                 assert= true $ result:err? $ decode-operation (:: :task/touch-working 7)
-                assert= true $ result:err? $ decode-operation (:: :task/put-back nil)
+                assert= true $ result:err? $ decode-operation (:: :task/put-back None)
                 assert= true $ result:err? $ decode-operation (:: :task/pend 7)
               :tags $ #{} :server
             %{} 'TestEntry (:name |accepts-typed-credentials)
@@ -4677,7 +4675,7 @@
                   :: :user/sign-up $ [] |Alice |secret |extra
                 assert= true $ result:err? $ decode-operation
                   :: :user/log-in $ [] |Alice 7
-                assert= true $ result:err? $ decode-operation (:: :user/sign-up nil)
+                assert= true $ result:err? $ decode-operation (:: :user/sign-up None)
               :tags $ #{} :server
             %{} 'TestEntry (:name |accepts-typed-edit-payloads)
               :code $ quote $ do
@@ -4695,8 +4693,8 @@
                 assert= true $ result:err? $ decode-operation
                   :: :task/update-working $ {} $ :id |t1
                 assert= true $ result:err? $ decode-operation
-                  :: :note/edit $ {} (:id |n1) (:text nil)
-                assert= true $ result:err? $ decode-operation (:: :note/edit nil)
+                  :: :note/edit $ {} (:id |n1) (:text None)
+                assert= true $ result:err? $ decode-operation (:: :note/edit None)
               :tags $ #{} :server
             %{} 'TestEntry (:name |accepts-serialized-edit-structs)
               :code $ quote $ do
@@ -4714,18 +4712,18 @@
                   expected $ Result :ok $ Op :session/remove-message |m1
                 assert= expected $ decode-operation $ :: :session/remove-message |m1
                 assert= expected $ decode-operation $ :: :session/remove-message
-                  {} (:id |m1) (:token nil) (:index 0)
+                  {} (:id |m1) (:token None) (:index 0)
                 assert= expected $ decode-operation-edn $ .unwrap
                   edn:parse $ format-cirru-edn $ op-to-wire (Op :session/remove-message |m1)
               :tags $ #{} :client :server
             %{} 'TestEntry (:name |rejects-invalid-message-removal-ids)
               :code $ quote $ do
-                assert= true $ result:err? $ decode-operation (:: :session/remove-message nil)
+                assert= true $ result:err? $ decode-operation (:: :session/remove-message None)
                 assert= true $ result:err? $ decode-operation (:: :session/remove-message 7)
                 assert= true $ result:err? $ decode-operation
                   :: :session/remove-message $ {}
                 assert= true $ result:err? $ decode-operation
-                  :: :session/remove-message $ {} $ :id nil
+                  :: :session/remove-message $ {} $ :id None
                 assert= true $ result:err? $ decode-operation
                   :: :session/remove-message $ {} $ :id 7
               :tags $ #{} :client :server
@@ -4739,7 +4737,7 @@
                 assert= (Result :ok operation)
                   decode-operation-edn $ .unwrap $ edn:parse
                     format-cirru-edn $ op-to-wire operation
-                assert= true $ result:err? $ decode-operation (:: :router/change nil)
+                assert= true $ result:err? $ decode-operation (:: :router/change None)
                 assert= true $ result:err? $ decode-operation
                   :: :router/change $ {} (:name :notes)
                     :data $ {} (:year 2026) (:month -1)
@@ -4762,11 +4760,11 @@
               :tags $ #{} :client :server
             %{} 'TestEntry (:name |rejects-non-list-state-cursor)
               :code $ quote $ do
-                assert= true $ result:err? $ decode-operation (:: :states nil nil)
-                assert= true $ result:err? $ decode-operation (:: :states 7 nil)
-                assert= true $ result:err? $ decode-operation (:: :states |panel nil)
+                assert= true $ result:err? $ decode-operation (:: :states None None)
+                assert= true $ result:err? $ decode-operation (:: :states 7 None)
+                assert= true $ result:err? $ decode-operation (:: :states |panel None)
                 assert= true $ result:err? $ decode-operation
-                  :: :states ({}) nil
+                  :: :states ({}) None
               :tags $ #{} :client :server
             %{} 'TestEntry (:name |preserves-message-id-decoder-errors)
               :code $ quote $ let
@@ -4779,14 +4777,14 @@
                           decode-operation $ :: :session/remove-message $ {} (:id value) (:extra |kept)
                       (:ok _) (raise |Expected-invalid-message-id)
                     , &unit
-                check-id! nil
+                check-id! None
                 check-id! false
                 check-id! 0
                 check-id! true
                 check-id! :invalid
                 check-id! $ []
                 check-id! $ {}
-                match (try-decode-map-as nil 'String)
+                match (try-decode-map-as None 'String)
                   (:err message)
                     assert=
                       invalid-message $ str "|Invalid session/remove-message operation: " message
@@ -4808,13 +4806,113 @@
                   if (&= len 1)
                     match (&list:nth items 0)
                       (:tag k)
-                        decode-operation $ :: $ to-tag k
+                        match (to-tag k)
+                          :session/connect $ Result :ok $ Op :session/connect
+                          :session/disconnect $ Result :ok $ Op :session/disconnect
+                          :user/log-out $ Result :ok $ Op :user/log-out
+                          :effect/persist $ Result :ok $ Op :effect/persist
+                          :effect/ping $ Result :ok $ Op :effect/ping
+                          :effect/pong $ Result :ok $ Op :effect/pong
+                          :effect/connect $ Result :ok $ Op :effect/connect
+                          _ $ invalid-message $ str "|Unknown application operation: " edn
                       _ $ invalid-message $ str "|Expected tag op head: " edn
                     if (&= len 2)
                       match (&list:nth items 0)
                         (:tag k)
-                          decode-operation $ :: (to-tag k)
-                            edn->data-value $ &list:nth items 1
+                          let
+                              value $ edn->data-value $ &list:nth items 1
+                            match (to-tag k)
+                              :today $ match (try-decode-map-as value 'String)
+                                (:ok today)
+                                  Result :ok $ Op :today today
+                                (:err message)
+                                  invalid-message $ str "|Invalid today operation: " message
+                              :session/remove-message $ let
+                                  decoded-id $ match value
+                                    (Map m)
+                                      match (calcit.core/get m :id)
+                                        (:some v) (try-decode-map-as v 'String)
+                                        (:none) (try-decode-map-as None 'String)
+                                    _ $ try-decode-map-as value 'String
+                                match decoded-id
+                                  (:ok message-id)
+                                    Result :ok $ Op :session/remove-message message-id
+                                  (:err message)
+                                    invalid-message $ str "|Invalid session/remove-message operation: " message
+                              :user/log-in $ match
+                                try-decode-map-as value $ List String
+                                (:ok credentials)
+                                  if
+                                    = 2 $ count credentials
+                                    Result :ok $ Op :user/log-in credentials
+                                    invalid-message "|Invalid user/log-in operation: expected two credentials"
+                                (:err message)
+                                  invalid-message $ str "|Invalid user/log-in operation: " message
+                              :user/sign-up $ match
+                                try-decode-map-as value $ List String
+                                (:ok credentials)
+                                  if
+                                    = 2 $ count credentials
+                                    Result :ok $ Op :user/sign-up credentials
+                                    invalid-message "|Invalid user/sign-up operation: expected two credentials"
+                                (:err message)
+                                  invalid-message $ str "|Invalid user/sign-up operation: " message
+                              :router/change $ match (decode-route value)
+                                (:ok route)
+                                  Result :ok $ Op :router/change route
+                                (:err message)
+                                  invalid-message $ str "|Invalid router/change operation: " message
+                              :task/create-working $ match (try-decode-map-as value 'String)
+                                (:ok text)
+                                  Result :ok $ Op :task/create-working text
+                                (:err message)
+                                  invalid-message $ str "|Invalid task/create-working operation: " message
+                              :task/remove-working $ match (try-decode-map-as value 'String)
+                                (:ok task-id)
+                                  Result :ok $ Op :task/remove-working task-id
+                                (:err message)
+                                  invalid-message $ str "|Invalid task/remove-working operation: " message
+                              :task/finish-working $ match (try-decode-map-as value 'String)
+                                (:ok task-id)
+                                  Result :ok $ Op :task/finish-working task-id
+                                (:err message)
+                                  invalid-message $ str "|Invalid task/finish-working operation: " message
+                              :task/update-working $ match (try-decode-map-as value TaskEdit)
+                                (:ok edit)
+                                  Result :ok $ Op :task/update-working edit
+                                (:err message)
+                                  invalid-message $ str "|Invalid task/update-working operation: " message
+                              :task/touch-working $ match (try-decode-map-as value 'String)
+                                (:ok task-id)
+                                  Result :ok $ Op :task/touch-working task-id
+                                (:err message)
+                                  invalid-message $ str "|Invalid task/touch-working operation: " message
+                              :task/put-back $ match (try-decode-map-as value 'String)
+                                (:ok task-id)
+                                  Result :ok $ Op :task/put-back task-id
+                                (:err message)
+                                  invalid-message $ str "|Invalid task/put-back operation: " message
+                              :task/pend $ match (try-decode-map-as value 'String)
+                                (:ok task-id)
+                                  Result :ok $ Op :task/pend task-id
+                                (:err message)
+                                  invalid-message $ str "|Invalid task/pend operation: " message
+                              :note/add $ match (try-decode-map-as value 'String)
+                                (:ok text)
+                                  Result :ok $ Op :note/add text
+                                (:err message)
+                                  invalid-message $ str "|Invalid note/add operation: " message
+                              :note/edit $ match (try-decode-map-as value NoteEdit)
+                                (:ok edit)
+                                  Result :ok $ Op :note/edit edit
+                                (:err message)
+                                  invalid-message $ str "|Invalid note/edit operation: " message
+                              :note/remove $ match (try-decode-map-as value 'String)
+                                (:ok note-id)
+                                  Result :ok $ Op :note/remove note-id
+                                (:err message)
+                                  invalid-message $ str "|Invalid note/remove operation: " message
+                              _ $ invalid-message $ str "|Unknown application operation: " edn
                         _ $ invalid-message $ str "|Expected tag op head: " edn
                       invalid-message $ str "|Invalid op wire list: " edn
               _ $ invalid-message $ str "|Expected op wire list: " edn
@@ -4879,7 +4977,7 @@
                   :data $ {}
               assert= true $ result:err? $ decode-route
                 {} $ :name :unknown
-              assert= true $ result:err? $ decode-route nil
+              assert= true $ result:err? $ decode-route None
             :tags $ #{} :server
         'decode-route-map $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-route-map (raw)
@@ -4895,7 +4993,7 @@
                       :history $ match
                         match (calcit.core/get data :data)
                           (:some value) (try-decode-map-as value HistoryRoute)
-                          (:none) (try-decode-map-as nil HistoryRoute)
+                          (:none) (try-decode-map-as None HistoryRoute)
                         (:ok route)
                           if
                             and
@@ -4913,7 +5011,7 @@
                       :notes $ match
                         match (calcit.core/get data :data)
                           (:some value) (try-decode-map-as value NotesRoute)
-                          (:none) (try-decode-map-as nil NotesRoute)
+                          (:none) (try-decode-map-as None NotesRoute)
                         (:ok route)
                           if
                             and
@@ -4938,12 +5036,12 @@
           :tests $ []
             %{} 'TestEntry (:name |preserves-absent-route-payload-errors)
               :code $ quote $ do
-                match (try-decode-map-as nil HistoryRoute)
+                match (try-decode-map-as None HistoryRoute)
                   (:err message)
                     assert= (Result :err message)
                       decode-route-map $ {} $ :name :history
                   (:ok _) (raise |Expected-history-payload-error)
-                match (try-decode-map-as nil NotesRoute)
+                match (try-decode-map-as None NotesRoute)
                   (:err message)
                     assert= (Result :err message)
                       decode-route-map $ {} $ :name :notes
@@ -4972,7 +5070,7 @@
                           decode-route-map $ {} (:name :notes) (:data value)
                       (:ok _) (raise |Expected-notes-payload-error)
                     , &unit
-                check-payload! nil
+                check-payload! None
                 check-payload! false
                 check-payload! 0
                 check-payload! |
@@ -4989,7 +5087,7 @@
                     , &unit
                 assert= (Result :err |Unknown-route)
                   decode-route-map $ {}
-                check-name! nil
+                check-name! None
                 check-name! false
                 check-name! 0
                 check-name! |
@@ -5012,7 +5110,7 @@
               decode-server-message-edn $ decode-map-as data 'EdnValue
               let
                   message $ if (enum? data)
-                    assoc data 0 $ normalize-enum-head $ .unwrap (nth data 0)
+                    assoc data 0 $ normalize-enum-head $ &enum:nth data 0
                     , data
                 match message
                   (:snapshot revision store)
@@ -5089,7 +5187,7 @@
                 assert= true $ result:err? $ decode-server-message
                   :: :patch 1 2 $ [] 1
                 assert= true $ result:err? $ decode-server-message
-                  :: :patch 1 2 $ [] nil
+                  :: :patch 1 2 $ [] None
                 assert= true $ result:err? $ decode-server-message
                   :: :patch 1 2 $ [] $ {} (:kind :replace)
               :tags $ #{} :client
@@ -5185,7 +5283,7 @@
             %{} 'TestEntry (:name |legacy-nil-time-to-option)
               :code $ quote $ assert= true
                 match
-                  decode-task-record $ {} (:id |x) (:text |ok) (:detail |) (:pending? false) (:created-time nil) (:touched-time nil) (:finished-time nil) (:archived-time nil)
+                  decode-task-record $ {} (:id |x) (:text |ok) (:detail |) (:pending? false) (:created-time None) (:touched-time None) (:finished-time None) (:archived-time None)
                   (:ok task)
                     and
                       = |x $ :id task
@@ -5253,9 +5351,13 @@
               (:err _)
                 let
                     base-map? $ match
-                      edn:parse $ format-cirru-edn raw
-                      (:ok edn) (edn->tag-map edn)
-                      (:err msg) (Result :err msg)
+                      try-decode-map-as raw $ Map Tag DataValue
+                      (:ok m) (Result :ok m)
+                      (:err _)
+                        match
+                          edn:parse $ format-cirru-edn raw
+                          (:ok edn) (edn->tag-map edn)
+                          (:err msg) (Result :err msg)
                   match base-map?
                     (:err _) (try-decode-map-as raw UserRecord)
                     (:ok m)
@@ -5285,7 +5387,7 @@
             %{} 'TestEntry (:name |defaults-legacy-optional-fields)
               :code $ quote $ assert= true
                 match
-                  decode-user-record $ {} (:id |u1) (:name |Alice) (:nickname nil) (:avatar nil) (:password nil)
+                  decode-user-record $ {} (:id |u1) (:name |Alice) (:nickname None) (:avatar None) (:password None)
                   (:ok user)
                     and
                       = |u1 $ :id user
@@ -5307,7 +5409,7 @@
                   decode-user-record $ {} (:id |u1) (:name |Alice)
                     :tasks $ {}
                       :working $ {} $ |t1
-                        {} (:id |t1) (:text |work) (:detail |) (:pending? false) (:created-time nil)
+                        {} (:id |t1) (:text |work) (:detail |) (:pending? false) (:created-time None)
                       :pending $ {}
                       :finished $ {}
                   (:ok user)
@@ -5325,7 +5427,7 @@
                 match
                   decode-user-record $ {} (:id |u1) (:name |Alice)
                     :notes $ {} $ |n1
-                      {} (:id |n1) (:text |hello) (:time 42) (:updated-time nil)
+                      {} (:id |n1) (:text |hello) (:time 42) (:updated-time None)
                   (:ok user)
                     let
                         expected-none None
@@ -5445,7 +5547,7 @@
                 let
                     today $ match (get legacy :today)
                       (:some v) (decode-map-as v 'String)
-                      (:none) (decode-map-as nil 'String)
+                      (:none) (decode-map-as None 'String)
                     users $ match (get legacy :users)
                       (:some v)
                         decode-map-as v $ Map String DataValue
@@ -5499,9 +5601,9 @@
             %{} 'TestEntry (:name |preserves-validation-error-order)
               :code $ quote $ do
                 assert= (Result :err "|storage.cirru/:today expected String")
-                  load-database $ {} (:today 0) (:sessions nil) (:users false)
+                  load-database $ {} (:today 0) (:sessions None) (:users false)
                 assert= (Result :err "|storage.cirru/:sessions expected Map")
-                  load-database $ {} (:today |) (:sessions nil) (:users false)
+                  load-database $ {} (:today |) (:sessions None) (:users false)
                 assert= (Result :err "|storage.cirru/:users expected Map")
                   load-database $ {} (:today |)
                     :sessions $ {}
@@ -5551,7 +5653,10 @@
               foldl ([] :created-time :touched-time :finished-time :archived-time) raw $ fn (entry field)
                 match (calcit.core/get entry field)
                   (:some value)
-                    if (nil? value) (.dissoc entry field) entry
+                    if
+                      or (nil? value) (&= value None)
+                      .dissoc entry field
+                      , entry
                   (:none) (.dissoc entry field)
               , raw
           :examples $ []
@@ -5559,18 +5664,18 @@
           :tests $ []
             %{} 'TestEntry (:name |preserves-present-values-and-removes-legacy-nil)
               :code $ quote $ let
-                  raw $ {} (:id |task) (:created-time 0) (:touched-time nil) (:finished-time false) (:extra |preserved)
-                  normalized $ normalize-task-record raw
+                  raw $ {} (:id |task) (:created-time 0) (:touched-time None) (:finished-time false) (:extra |preserved)
+                  normalized $ decode-map-as (normalize-task-record raw) (Map Tag DataValue)
                 assert=
                   {} (:id |task) (:created-time 0) (:finished-time false) (:extra |preserved)
                   , normalized
-                assert= (Some nil) (get raw :touched-time)
+                assert= (Some None) (get raw :touched-time)
                 assert= None $ get normalized :touched-time
                 assert= None $ get normalized :archived-time
               :tags $ #{} :server
             %{} 'TestEntry (:name |preserves-non-map-input-for-decoder)
               :code $ quote $ do
-                assert= nil $ normalize-task-record nil
+                assert= None $ normalize-task-record None
                 assert= false $ normalize-task-record false
                 assert= 0 $ normalize-task-record 0
                 assert= | $ normalize-task-record |
@@ -5586,9 +5691,9 @@
           :schema $ quote $ Fn Input (-> Dynamic) (:generics Input) (:open :decode)
         'note $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def note
-            {} (:id nil) (:time nil) (:updated-time nil) (:text nil)
+            {} (:id None) (:time None) (:updated-time None) (:text None)
           :examples $ []
-          :schema $ quote $ Map Tag Nil
+          :schema $ quote $ Map Tag DataValue
         'note-to-map $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn note-to-map (note)
             let
@@ -5754,10 +5859,10 @@
                     {} $ :sessions $ {}
                       7 $ {} $ |visible false
                     [] :sessions 7 |visible
-                assert= (Some nil)
+                assert= (Some None)
                   read-path
                     {} $ :sessions $ {}
-                      7 $ {} $ |visible nil
+                      7 $ {} $ |visible None
                     [] :sessions 7 |visible
                 assert= None $ read-path ({}) ([] :missing)
                 assert= (Some false)
@@ -5767,23 +5872,23 @@
               :code $ quote $ do
                 assert= (Some |nil-key)
                   read-path
-                    {} $ :users $ {} (nil |nil-key)
-                    [] :users nil
+                    {} $ :users $ {} (None |nil-key)
+                    [] :users None
                 assert= None $ read-path
-                  {} $ :users nil
-                  [] :users nil
+                  {} $ :users None
+                  [] :users None
                 assert= (Some false)
                   read-path
-                    {} $ :users $ {} (nil false)
-                    [] :users nil
+                    {} $ :users $ {} (None false)
+                    [] :users None
                 assert= (Some 0)
                   read-path
-                    {} $ :users $ {} (nil 0)
-                    [] :users nil
+                    {} $ :users $ {} (None 0)
+                    [] :users None
                 assert= (Some |)
                   read-path
-                    {} $ :users $ {} (nil |)
-                    [] :users nil
+                    {} $ :users $ {} (None |)
+                    [] :users None
               :tags $ #{} :option-wire-contract :server
         'route-operation $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn route-operation (data)
@@ -6022,7 +6127,7 @@
                     {} (:id |u1) (:name |Alice)
                       :tasks $ {}
                         :working $ {} $ |t1
-                          {} (:id |t1) (:text |work) (:detail |) (:pending? false) (:created-time nil)
+                          {} (:id |t1) (:text |work) (:detail |) (:pending? false) (:created-time None)
                         :pending $ {}
                         :finished $ {}
                   (:ok users)
@@ -6073,7 +6178,7 @@
               :code $ quote $ do
                 assert=
                   Result :err "|storage.cirru/:users/u1:legacy user record expected Map"
-                  validate-stored-users $ {} $ |u1 nil
+                  validate-stored-users $ {} $ |u1 None
                 assert=
                   Result :err "|storage.cirru/:users/u1:legacy user record expected Map"
                   validate-stored-users $ {} $ |u1 false
@@ -6302,10 +6407,10 @@
               join-path calcit-dirname |backups
                 match (calcit.core/get now :month)
                   (:some value) (str value)
-                  (:none) (str nil)
+                  (:none) |
                 match (calcit.core/get now :day)
                   (:some value) (str value |-snapshot.cirru)
-                  (:none) (str nil |-snapshot.cirru)
+                  (:none) |-snapshot.cirru
           :examples $ []
           :schema $ quote $ Fn (-> String)
         'handle-client-message! $ %{} 'CodeEntry (:doc |)
@@ -6758,22 +6863,12 @@
                   1 $ struct-with empty-sync-state (:status :active) (:dirty-rev 2)
                   2 $ struct-with empty-sync-state (:status :idle) (:dirty-rev 3)
                 next $ set-client-dirty-revision states 1 7
-              assert= 7 $ :dirty-rev $ match (calcit.core/get next 1)
-                (:some value) value
-                (:none) nil
-              assert= :active $ :status $ match (calcit.core/get next 1)
-                (:some value) value
-                (:none) nil
+              assert= 7 $ :dirty-rev $ .unwrap (calcit.core/get next 1)
+              assert= :active $ :status $ .unwrap (calcit.core/get next 1)
               assert=
-                match (calcit.core/get states 2)
-                  (:some value) value
-                  (:none) nil
-                match (calcit.core/get next 2)
-                  (:some value) value
-                  (:none) nil
-              assert= 2 $ :dirty-rev $ match (calcit.core/get states 1)
-                (:some value) value
-                (:none) nil
+                .unwrap $ calcit.core/get states 2
+                .unwrap $ calcit.core/get next 2
+              assert= 2 $ :dirty-rev $ .unwrap (calcit.core/get states 1)
             :tags $ #{} :server
         'set-client-last-heartbeat $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn set-client-last-heartbeat (states sid timestamp)
@@ -6791,19 +6886,11 @@
                   1 $ struct-with empty-sync-state (:status :active) (:last-heartbeat 2)
                   2 $ struct-with empty-sync-state (:status :idle) (:last-heartbeat 3)
                 next $ set-client-last-heartbeat states 1 7
-              assert= 7 $ :last-heartbeat $ match (calcit.core/get next 1)
-                (:some value) value
-                (:none) nil
-              assert= :active $ :status $ match (calcit.core/get next 1)
-                (:some value) value
-                (:none) nil
+              assert= 7 $ :last-heartbeat $ .unwrap (calcit.core/get next 1)
+              assert= :active $ :status $ .unwrap (calcit.core/get next 1)
               assert=
-                match (calcit.core/get states 2)
-                  (:some value) value
-                  (:none) nil
-                match (calcit.core/get next 2)
-                  (:some value) value
-                  (:none) nil
+                .unwrap $ calcit.core/get states 2
+                .unwrap $ calcit.core/get next 2
             :tags $ #{} :server
         'set-client-send-state $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn set-client-send-state (states sid revision new-store outcome)
@@ -6824,23 +6911,13 @@
                     {} $ :value 1
                     wss.core/WssSendOutcome :accepted
                 assert= 7 $ .unwrap $ :sent-rev
-                  match (calcit.core/get next 1)
-                    (:some value) value
-                    (:none) nil
-                assert= true $ :in-flight? $ match (calcit.core/get next 1)
-                  (:some value) value
-                  (:none) nil
+                  .unwrap $ calcit.core/get next 1
+                assert= true $ :in-flight? $ .unwrap (calcit.core/get next 1)
                 assert=
-                  match (calcit.core/get states 2)
-                    (:some value) value
-                    (:none) nil
-                  match (calcit.core/get next 2)
-                    (:some value) value
-                    (:none) nil
+                  .unwrap $ calcit.core/get states 2
+                  .unwrap $ calcit.core/get next 2
                 assert= false $ .some? $ :sent-rev
-                  match (calcit.core/get states 1)
-                    (:some value) value
-                    (:none) nil
+                  .unwrap $ calcit.core/get states 1
               :tags $ #{} :server
             %{} 'TestEntry (:name |missing-client-is-unchanged)
               :code $ quote $ let
@@ -6966,16 +7043,10 @@
                   updated @*client-states
                 reset! *client-states previous
                 assert= &unit result
-                assert= other $ match (calcit.core/get updated 8)
-                  (:some value) value
-                  (:none) nil
-                assert= :active $ :status $ match (calcit.core/get updated 7)
-                  (:some value) value
-                  (:none) nil
+                assert= other $ .unwrap $ calcit.core/get updated 8
+                assert= :active $ :status $ .unwrap (calcit.core/get updated 7)
                 assert |heartbeat-advanced $ >
-                  :last-heartbeat $ match (calcit.core/get updated 7)
-                    (:some value) value
-                    (:none) nil
+                  :last-heartbeat $ .unwrap $ calcit.core/get updated 7
                   , 0
             :tags $ #{} :server
       :ns $ %{} 'NsEntry (:doc |)
@@ -7057,10 +7128,10 @@
                         (:some value)
                           decode-map-as value $ Map Tag Dynamic
                         (:none)
-                          decode-map-as nil $ Map Tag Dynamic
+                          decode-map-as None $ Map Tag Dynamic
                       router $ match router-option
                         (:some value) (decode-map-as value 'Map)
-                        (:none) (decode-map-as nil 'Map)
+                        (:none) (decode-map-as None 'Map)
                     schema/assoc-legacy-optional
                       {}
                         :user $ twig-user user
@@ -7072,18 +7143,18 @@
                                 {} $ :tasks $ twig-tasks-by-week
                                   match (calcit.core/get router :data)
                                     (:some value) (decode-map-as value 'app.schema/HistoryRoute)
-                                    (:none) (decode-map-as nil 'app.schema/HistoryRoute)
+                                    (:none) (decode-map-as None 'app.schema/HistoryRoute)
                                   match
                                     schema/read-path user $ [] :tasks :finished
                                     (:some value)
                                       decode-map-as value $ Map String $ Map Tag Dynamic
                                     (:none)
-                                      decode-map-as nil $ Map String $ Map Tag Dynamic
+                                      decode-map-as None $ Map String $ Map Tag Dynamic
                                 , :week $ calcit.core/get router :data
                               :notes $ twig-notes-by-month
                                 match (calcit.core/get router :data)
                                   (:some value) (decode-map-as value 'app.schema/NotesRoute)
-                                  (:none) (decode-map-as nil 'app.schema/NotesRoute)
+                                  (:none) (decode-map-as None 'app.schema/NotesRoute)
                                 decode-map-as
                                   match (calcit.core/get user :notes)
                                     (:some notes-value)
@@ -7095,17 +7166,17 @@
                                   (:some value)
                                     decode-map-as value $ Map Dynamic $ Map Tag Dynamic
                                   (:none)
-                                    decode-map-as nil $ Map Dynamic $ Map Tag Dynamic
+                                    decode-map-as None $ Map Dynamic $ Map Tag Dynamic
                                 match (calcit.core/get db :users)
                                   (:some value)
                                     decode-map-as value $ Map String $ Map Tag Dynamic
                                   (:none)
-                                    decode-map-as nil $ Map String $ Map Tag Dynamic
+                                    decode-map-as None $ Map String $ Map Tag Dynamic
                               _ $ {}
                           (:none) ({})
                         :count $ count $ match (calcit.core/get db :sessions)
                           (:some value) (decode-map-as value 'Map)
-                          (:none) (decode-map-as nil 'Map)
+                          (:none) (decode-map-as None 'Map)
                         :color $ rand-hex-color!
                       , :today $ get db :today
                   {}
@@ -7120,11 +7191,11 @@
               :code $ quote $ let
                   init-db $ decode-map-as ({}) (Map Tag Dynamic)
                   init-records $ []
-                  result $ twig-container init-db nil init-records
+                  result $ twig-container init-db None init-records
                 assert= true $ map? result
                 assert= schema/session $ match (calcit.core/get result :session)
                   (:some value) value
-                  (:none) nil
+                  (:none) None
               :tags $ #{} :server
             %{} 'TestEntry (:name |omits-private-fields-for-logged-in-user)
               :code $ quote $ let
@@ -7134,12 +7205,10 @@
                   twig $ twig-container
                     decode-map-as db $ Map Tag Dynamic
                     , session $ []
-                  visible-user $ match (calcit.core/get twig :user)
-                    (:some value) value
-                    (:none) nil
-                assert= |Alice $ match (calcit.core/get visible-user :name)
-                  (:some value) value
-                  (:none) nil
+                  visible-user $ decode-map-as
+                    .unwrap $ calcit.core/get twig :user
+                    Map Tag schema/DataValue
+                assert= (Some |Alice) (calcit.core/get visible-user :name)
                 assert= false $ contains? visible-user :password
                 assert= false $ contains? visible-user :tasks
               :tags $ #{} :server
@@ -7170,7 +7239,7 @@
                   assoc route :data $ {}
                   match (calcit.core/get twig :router)
                     (:some value) value
-                    (:none) nil
+                    (:none) None
               :tags $ #{} :server
             %{} 'TestEntry (:name |logged-out-router-is-not-consumed)
               :code $ quote $ let
@@ -7180,13 +7249,13 @@
                     , session $ []
                 assert= |opaque-router $ match (calcit.core/get twig :router)
                   (:some value) value
-                  (:none) nil
+                  (:none) None
                 assert= session $ match (calcit.core/get twig :session)
                   (:some value) value
-                  (:none) nil
+                  (:none) None
                 assert= false $ match (calcit.core/get twig :logged-in?)
                   (:some value) value
-                  (:none) nil
+                  (:none) None
               :tags $ #{} :server
             %{} 'TestEntry (:name |rejects-non-map-router-when-logged-in)
               :code $ quote $ let
@@ -7206,7 +7275,7 @@
                   user $ assoc (assoc schema/user :id |u1) :name |Alice
                   sessions $ {}
                     7 $ {} $ :user-id |u1
-                    :guest $ {} $ :user-id nil
+                    :guest $ {} $ :user-id None
                     |legacy $ {} $ :user-id |u1
                   db $ assoc
                     assoc-in schema/database ([] :users |u1) user
@@ -7253,7 +7322,7 @@
                         .unwrap $ schema/read-path twig $ [] :router :data
                     , &unit
                 check-user! base-user
-                check-user! $ assoc base-user :notes nil
+                check-user! $ assoc base-user :notes None
                 check-user! $ assoc base-user :notes false
                 check-user! $ assoc base-user :notes 0
                 check-user! $ assoc base-user :notes |
@@ -7272,8 +7341,8 @@
                       assert= (Some session) (get twig :session)
                       assert= (Some false) (get twig :logged-in?)
                     , &unit
-                check-router! base nil
-                check-router! (assoc base :router nil) nil
+                check-router! base None
+                check-router! (assoc base :router None) None
                 check-router! (assoc base :router false) false
                 check-router! (assoc base :router 0) 0
                 check-router! (assoc base :router |) |
@@ -7309,8 +7378,8 @@
                         twig $ twig-container candidate valid-session $ []
                       assert= (Some expected) (get twig :today)
                     , &unit
-                check-router-error! (dissoc session :router) nil
-                check-router-error! (assoc session :router nil) nil
+                check-router-error! (dissoc session :router) None
+                check-router-error! (assoc session :router None) None
                 check-router-error! (assoc session :router false) false
                 check-router-error! (assoc session :router 0) 0
                 check-router-error! (assoc session :router |) |
@@ -7319,7 +7388,7 @@
                   []
                 let
                     user-error $ try
-                      decode-map-as nil $ Map Tag Dynamic
+                      decode-map-as None $ Map Tag Dynamic
                       fn (message) message
                   assert= user-error $ try
                     do
@@ -7329,8 +7398,8 @@
                         []
                       raise |Expected-user-error
                     fn (message) message
-                check-today! (dissoc db :today) nil
-                check-today! (assoc db :today nil) nil
+                check-today! (dissoc db :today) None
+                check-today! (assoc db :today None) None
                 check-today! (assoc db :today false) false
                 check-today! (assoc db :today 0) 0
                 check-today! (assoc db :today |) |
@@ -7353,9 +7422,7 @@
                               match (.get user :name)
                                 (:none) "|访客"
                                 (:some value)
-                                  match (nil->option value)
-                                    (:none) "|访客"
-                                    (:some name) (decode-map-as name String)
+                                  if (&= value None) "|访客" $ decode-map-as value String
                 MapEntryDecision :keep k username
           :examples $ []
           :schema $ quote $ Fn
@@ -7372,12 +7439,12 @@
                   numeric-sessions $ decode-map-as
                     {}
                       7 $ {} $ :user-id |alice
-                      8 $ {} $ :user-id nil
+                      8 $ {} $ :user-id None
                       9 $ {} $ :user-id |missing
                       10 $ {} $ :user-id |empty
                     Map Number $ Map Tag Dynamic
                   string-sessions $ {} $ |guest
-                    {} $ :user-id nil
+                    {} $ :user-id None
                 assert=
                   {} (7 |Alice) (8 "|访客") (9 "|访客") (10 |)
                   twig-members numeric-sessions users
@@ -7400,13 +7467,13 @@
                       |alice $ {} $ :name |Alice
                       |empty $ {} $ :name |
                       | $ {} $ :name |Empty-id
-                      |nil-name $ {} $ :name nil
+                      |nil-name $ {} $ :name None
                       |missing-name $ {}
                     Map String $ Map Tag Dynamic
                   sessions $ decode-map-as
                     {}
                       1 $ {}
-                      2 $ {} $ :user-id nil
+                      2 $ {} $ :user-id None
                       3 $ {} $ :user-id false
                       4 $ {} $ :user-id 0
                       5 $ {} $ :user-id |
@@ -7461,7 +7528,7 @@
                       time $ extract-time $ Date0 :date
                         match (calcit.core/get fields :time)
                           (:some value) (decode-map-as value 'Number)
-                          (:none) (decode-map-as nil 'Number)
+                          (:none) (decode-map-as None 'Number)
                     and
                       match (calcit.core/get time :year)
                         (:some value) (= year value)
@@ -7491,7 +7558,7 @@
                       fields $ decode-map-as task $ Map Tag Dynamic
                       t $ match (calcit.core/get fields :finished-time)
                         (:some value) (decode-map-as value 'Number)
-                        (:none) (decode-map-as nil 'Number)
+                        (:none) (decode-map-as None 'Number)
                     and
                       &> t $ get-timestamp start-time
                       &< t $ get-timestamp end-time
