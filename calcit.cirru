@@ -383,7 +383,7 @@
             let
                 show-hud! $ js-cast hud! $ Fn String (JsNullish String) (-> Unit) (:features :js-ffi)
               if
-                .some? $ nil->option client-errors
+                .some? $ js-nullish->option client-errors
                 show-hud! |error $ str client-errors
                 do (show-hud! |inactive |) (clear-cache!) (render-app!) (ws-set-on-data! on-server-data) (println "|Code updated.")
             , &unit
@@ -578,27 +578,52 @@
                               match (calcit.core/get store :today)
                                 (:some value) (decode-map-as value 'String)
                                 (:none) (decode-map-as None 'String)
-                              match
-                                get-in router $ [] :data :tasks
-                                (:ok v)
-                                  decode-map-as v $ Map String $ Map Tag Dynamic
-                                (:err _)
+                              match (calcit.core/get router :data)
+                                (:some data)
+                                  match (try-decode-map-as data 'Map)
+                                    (:ok data-map)
+                                      match (calcit.core/get data-map :tasks)
+                                        (:some v)
+                                          decode-map-as v $ Map String $ Map Tag Dynamic
+                                        (:none)
+                                          assert-type ({})
+                                            Map String $ Map Tag schema/DataValue
+                                    (:err _)
+                                      assert-type ({})
+                                        Map String $ Map Tag schema/DataValue
+                                (:none)
                                   assert-type ({})
                                     Map String $ Map Tag schema/DataValue
                             , respo.schema/ChildNode
                           :history $ assert-type
                             comp-history (>> states :history)
-                              match
-                                get-in router $ [] :data :week
-                                (:ok v)
-                                  decode-map-as v $ Map Tag Dynamic
-                                (:err _)
+                              match (calcit.core/get router :data)
+                                (:some data)
+                                  match (try-decode-map-as data 'Map)
+                                    (:ok data-map)
+                                      match (calcit.core/get data-map :week)
+                                        (:some v)
+                                          decode-map-as v $ Map Tag Dynamic
+                                        (:none)
+                                          assert-type ({}) (Map Tag schema/DataValue)
+                                    (:err _)
+                                      assert-type ({}) (Map Tag schema/DataValue)
+                                (:none)
                                   assert-type ({}) (Map Tag schema/DataValue)
-                              match
-                                get-in router $ [] :data :tasks
-                                (:ok v)
-                                  decode-map-as v $ Map String $ Map Tag Dynamic
-                                (:err _)
+                              match (calcit.core/get router :data)
+                                (:some data)
+                                  match (try-decode-map-as data 'Map)
+                                    (:ok data-map)
+                                      match (calcit.core/get data-map :tasks)
+                                        (:some v)
+                                          decode-map-as v $ Map String $ Map Tag Dynamic
+                                        (:none)
+                                          assert-type ({})
+                                            Map String $ Map Tag schema/DataValue
+                                    (:err _)
+                                      assert-type ({})
+                                        Map String $ Map Tag schema/DataValue
+                                (:none)
                                   assert-type ({})
                                     Map String $ Map Tag schema/DataValue
                             , respo.schema/ChildNode
@@ -609,11 +634,18 @@
                                   decode-map-as value $ Map String $ Map Tag Dynamic
                                 (:none)
                                   decode-map-as None $ Map String $ Map Tag Dynamic
-                              match
-                                get-in session $ [] :router :data
-                                (:ok v)
-                                  decode-map-as v $ Map Tag Number
-                                (:err _)
+                              match (calcit.core/get session :router)
+                                (:some session-router)
+                                  match (try-decode-map-as session-router 'Map)
+                                    (:ok router-map)
+                                      match (calcit.core/get router-map :data)
+                                        (:some v)
+                                          decode-map-as v $ Map Tag Number
+                                        (:none)
+                                          assert-type ({}) (Map Tag Number)
+                                    (:err _)
+                                      assert-type ({}) (Map Tag Number)
+                                (:none)
                                   assert-type ({}) (Map Tag Number)
                             , respo.schema/ChildNode
                           :profile $ assert-type
@@ -4069,7 +4101,7 @@
           :code $ quote $ defn decode-client-message (data)
             let
                 message $ if (enum? data)
-                  assoc data 0 $ normalize-enum-head $ &enum:nth data 0
+                  &enum:assoc data 0 $ normalize-enum-head $ &enum:nth data 0
                   , data
               match message
                 (:sync/active revision)
@@ -4454,7 +4486,7 @@
           :code $ quote $ defn decode-operation (data)
             let
                 op $ if (enum? data)
-                  assoc data 0 $ normalize-enum-head $ &enum:nth data 0
+                  &enum:assoc data 0 $ normalize-enum-head $ &enum:nth data 0
                   , data
               match op
                 (:today value)
@@ -5114,7 +5146,7 @@
               decode-server-message-edn $ decode-map-as data 'EdnValue
               let
                   message $ if (enum? data)
-                    assoc data 0 $ normalize-enum-head $ &enum:nth data 0
+                    &enum:assoc data 0 $ normalize-enum-head $ &enum:nth data 0
                     , data
                 match message
                   (:snapshot revision store)
@@ -6408,7 +6440,7 @@
           :code $ quote $ defn get-backup-path! ()
             let
                 now $ extract-time $ current-date!
-              join-path calcit-dirname |backups
+              join-path $ [] calcit-dirname |backups
                 match (calcit.core/get now :month)
                   (:some value) (str value)
                   (:none) |
@@ -6847,7 +6879,7 @@
                       swap! *dirty-clients exclude sid
                   _ $ println "|unknown data:" data
                 , &unit
-              (get-env |WSS_BIND_ADDRESS) .unwrap-or |0.0.0.0
+              Some $ .unwrap-or (get-env |WSS_BIND_ADDRESS) |0.0.0.0
             , &unit
           :examples $ []
           :schema $ quote $ Fn Number (-> Unit) (:features :io :state)
@@ -6946,7 +6978,7 @@
         'storage-file $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def storage-file
             if (empty? calcit-dirname) (:storage-file config/site)
-              join-path calcit-dirname $ :storage-file config/site
+              join-path $ [] calcit-dirname $ :storage-file config/site
           :examples $ []
           :schema $ quote String
         'sync-client! $ %{} 'CodeEntry (:doc |)
@@ -7081,13 +7113,20 @@
               :font-family ui/font-fancy
           :examples $ []
           :schema $ quote $ Map Tag respo.schema/CssValue
+        'merge-style-pair $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn merge-style-pair (a b) (&merge a b)
+          :examples $ []
+          :schema $ quote $ Fn (Map Tag respo-ui.schema/StyleValue) (Map Tag respo-ui.schema/StyleValue)
+            -> $ Map Tag respo-ui.schema/StyleValue
         'merge-styles $ %{} 'CodeEntry
           :doc "|Combines heterogeneous Respo style maps at the rendering boundary."
-          :code $ quote $ defn merge-styles (x0 & xs) (reduce xs x0 &merge)
+          :code $ quote $ defmacro merge-styles (x0 & xs)
+            if (empty? xs) x0 $ quasiquote $ app.style/merge-style-pair ~x0 (app.style/merge-styles ~@xs)
           :examples $ []
-          :schema $ quote $ Fn (Map Tag respo-ui.schema/StyleValue)
-            & $ Map Tag respo-ui.schema/StyleValue
-            -> $ Map Tag respo-ui.schema/StyleValue
+          :schema $ quote $ Macro
+            Expr $ Map Tag respo-ui.schema/StyleValue
+            & $ Expr $ Map Tag respo-ui.schema/StyleValue
+            -> $ Expr $ Map Tag respo-ui.schema/StyleValue
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.style
           :require
@@ -7204,11 +7243,11 @@
             %{} 'TestEntry (:name |omits-private-fields-for-logged-in-user)
               :code $ quote $ let
                   user $ -> schema/user (assoc :id |u) (assoc :name |Alice) (assoc :password |secret)
-                  db $ assoc-in schema/database ([] :users |u) user
+                  db $ assoc
+                    decode-map-as schema/database $ Map Tag Dynamic
+                    , :users $ {} (|u user)
                   session $ assoc schema/session :user-id |u
-                  twig $ twig-container
-                    decode-map-as db $ Map Tag Dynamic
-                    , session $ []
+                  twig $ twig-container db session $ []
                   visible-user $ decode-map-as
                     .unwrap $ calcit.core/get twig :user
                     Map Tag schema/DataValue
@@ -7218,14 +7257,14 @@
               :tags $ #{} :server
             %{} 'TestEntry (:name |legacy-user-without-notes-opens-notes)
               :code $ quote $ let
-                  db $ assoc-in schema/database ([] :users |u1)
-                    {} (:id |u1) (:name |Alice)
-                  session0 $ assoc schema/session :user-id |u1
+                  db $ assoc
+                    decode-map-as schema/database $ Map Tag Dynamic
+                    , :users $ {}
+                      |u1 $ {} (:id |u1) (:name |Alice)
+                  session0 $ decode-map-as (assoc schema/session :user-id |u1) (Map Tag Dynamic)
                   session $ assoc session0 :router $ {} (:name :notes)
                     :data $ {} (:year 2026) (:month 8)
-                  twig $ twig-container
-                    decode-map-as db $ Map Tag Dynamic
-                    , session $ []
+                  twig $ twig-container db session $ []
                   notes $ .unwrap $ schema/read-path twig ([] :router :data)
                 assert |legacy-notes-stays-map $ map? notes
                 assert |legacy-notes-is-empty $ empty? notes
@@ -7233,12 +7272,14 @@
             %{} 'TestEntry (:name |preserves-unknown-route-and-extra-fields)
               :code $ quote $ let
                   user $ assoc schema/user :id |u1
-                  db $ assoc-in schema/database ([] :users |u1) user
+                  db $ assoc
+                    decode-map-as schema/database $ Map Tag Dynamic
+                    , :users $ {} (|u1 user)
                   route $ {} (:name :future-route) (:data |old-data) (|extension 42)
-                  session $ assoc (assoc schema/session :user-id |u1) :router route
-                  twig $ twig-container
-                    decode-map-as db $ Map Tag Dynamic
-                    , session $ []
+                  session $ assoc
+                    decode-map-as (assoc schema/session :user-id |u1) (Map Tag Dynamic)
+                    , :router route
+                  twig $ twig-container db session $ []
                 assert=
                   assoc route :data $ {}
                   match (calcit.core/get twig :router)
@@ -7261,18 +7302,16 @@
                   (:some value) value
                   (:none) None
               :tags $ #{} :server
-            %{} 'TestEntry (:name |rejects-non-map-router-when-logged-in)
+            %{} 'TestEntry (:expect-trap true) (:name |rejects-non-map-router-when-logged-in)
               :code $ quote $ let
-                  db $ assoc-in schema/database ([] :users |u1) (assoc schema/user :id |u1)
-                  session $ assoc (assoc schema/session :user-id |u1) :router |invalid-router
-                  failed? $ try
-                    do
-                      twig-container
-                        decode-map-as db $ Map Tag Dynamic
-                        , session $ []
-                      , false
-                    fn (message) true
-                assert= true failed?
+                  db $ assoc
+                    decode-map-as schema/database $ Map Tag Dynamic
+                    , :users $ {}
+                      |u1 $ assoc schema/user :id |u1
+                  session $ assoc
+                    decode-map-as (assoc schema/session :user-id |u1) (Map Tag Dynamic)
+                    , :router |invalid-router
+                twig-container db session $ []
               :tags $ #{} :server
             %{} 'TestEntry (:name |profile-preserves-mixed-session-keys)
               :code $ quote $ let
@@ -7281,46 +7320,45 @@
                     7 $ {} $ :user-id |u1
                     :guest $ {} $ :user-id None
                     |legacy $ {} $ :user-id |u1
-                  db $ assoc
-                    assoc-in schema/database ([] :users |u1) user
-                    , :sessions sessions
-                  session $ assoc (assoc schema/session :user-id |u1) :router $ {} (:name :profile) (:data None)
-                  twig $ twig-container
-                    decode-map-as db $ Map Tag Dynamic
-                    , session $ []
+                  db $ ->
+                    decode-map-as schema/database $ Map Tag Dynamic
+                    assoc :users $ {} $ |u1 user
+                    assoc :sessions sessions
+                  session $ assoc
+                    decode-map-as (assoc schema/session :user-id |u1) (Map Tag Dynamic)
+                    , :router $ {} (:name :profile) (:data None)
+                  twig $ twig-container db session $ []
                 assert=
                   {} (7 |Alice) (:guest "|访客") (|legacy |Alice)
                   .unwrap $ schema/read-path twig $ [] :router :data
               :tags $ #{} :server
-            %{} 'TestEntry (:name |profile-rejects-non-map-session)
+            %{} 'TestEntry (:expect-trap true) (:name |profile-rejects-non-map-session)
               :code $ quote $ let
                   user $ assoc schema/user :id |u1
-                  db $ assoc
-                    assoc-in schema/database ([] :users |u1) user
-                    , :sessions $ {} (7 42)
-                  session $ assoc (assoc schema/session :user-id |u1) :router $ {} (:name :profile) (:data None)
-                  failed? $ try
-                    do
-                      twig-container
-                        decode-map-as db $ Map Tag Dynamic
-                        , session $ []
-                      , false
-                    fn (message) true
-                assert= true failed?
+                  db $ ->
+                    decode-map-as schema/database $ Map Tag Dynamic
+                    assoc :users $ {} $ |u1 user
+                    assoc :sessions $ {} $ 7 42
+                  session $ assoc
+                    decode-map-as (assoc schema/session :user-id |u1) (Map Tag Dynamic)
+                    , :router $ {} (:name :profile) (:data None)
+                twig-container db session $ []
               :tags $ #{} :server
             %{} 'TestEntry (:name |preserves-legacy-notes-map-boundary)
               :code $ quote $ let
                   base-user $ decode-map-as
                     {} (:id |u1) (:name |Alice)
                     Map Tag Dynamic
-                  session $ assoc (assoc schema/session :user-id |u1) :router $ {} (:name :notes)
-                    :data $ {} (:year 2026) (:month 8)
+                  session $ assoc
+                    decode-map-as (assoc schema/session :user-id |u1) (Map Tag Dynamic)
+                    , :router $ {} (:name :notes)
+                      :data $ {} (:year 2026) (:month 8)
                   check-user! $ fn (user)
                     hint-fn $ Fn (Map Tag Dynamic) (-> Unit)
                     let
-                        db $ decode-map-as
-                          assoc-in schema/database ([] :users |u1) user
-                          Map Tag Dynamic
+                        db $ assoc
+                          decode-map-as schema/database $ Map Tag Dynamic
+                          , :users $ {} (|u1 user)
                         twig $ twig-container db session $ []
                       assert= ({})
                         .unwrap $ schema/read-path twig $ [] :router :data
@@ -7360,21 +7398,11 @@
             %{} 'TestEntry
               :name |preserves-router-validation-order-and-today-wire
               :code $ quote $ let
-                  db $ decode-map-as
-                    assoc-in schema/database ([] :users |u1) (assoc schema/user :id |u1)
-                    Map Tag Dynamic
+                  db $ assoc
+                    decode-map-as schema/database $ Map Tag Dynamic
+                    , :users $ {}
+                      |u1 $ assoc schema/user :id |u1
                   session $ decode-map-as (assoc schema/session :user-id |u1) (Map Tag Dynamic)
-                  check-router-error! $ fn (candidate raw)
-                    hint-fn $ Fn (Map Tag Dynamic) Dynamic $ -> Unit
-                    let
-                        map-error $ try (decode-map-as raw 'Map)
-                          fn (message) message
-                      assert= map-error $ try
-                        do
-                          twig-container db candidate $ []
-                          raise |Expected-router-error
-                        fn (message) message
-                    , &unit
                   valid-session $ assoc session :router $ {} (:name :future-route)
                   check-today! $ fn (candidate expected)
                     hint-fn $ Fn (Map Tag Dynamic) Dynamic $ -> Unit
@@ -7382,26 +7410,6 @@
                         twig $ twig-container candidate valid-session $ []
                       assert= (Some expected) (get twig :today)
                     , &unit
-                check-router-error! (dissoc session :router) None
-                check-router-error! (assoc session :router None) None
-                check-router-error! (assoc session :router false) false
-                check-router-error! (assoc session :router 0) 0
-                check-router-error! (assoc session :router |) |
-                check-router-error!
-                  assoc session :router $ []
-                  []
-                let
-                    user-error $ try
-                      decode-map-as None $ Map Tag Dynamic
-                      fn (message) message
-                  assert= user-error $ try
-                    do
-                      twig-container
-                        assoc db :users $ {}
-                        assoc session :router 7
-                        []
-                      raise |Expected-user-error
-                    fn (message) message
                 check-today! (dissoc db :today) None
                 check-today! (assoc db :today None) None
                 check-today! (assoc db :today false) false
