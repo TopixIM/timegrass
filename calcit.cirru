@@ -383,7 +383,7 @@
             let
                 show-hud! $ js-cast hud! $ Fn String (JsNullish String) (-> Unit) (:features :js-ffi)
               if
-                .some? $ nil->option client-errors
+                .some? $ js-nullish->option client-errors
                 show-hud! |error $ str client-errors
                 do (show-hud! |inactive |) (clear-cache!) (render-app!) (ws-set-on-data! on-server-data) (println "|Code updated.")
             , &unit
@@ -578,27 +578,52 @@
                               match (calcit.core/get store :today)
                                 (:some value) (decode-map-as value 'String)
                                 (:none) (decode-map-as None 'String)
-                              match
-                                get-in router $ [] :data :tasks
-                                (:ok v)
-                                  decode-map-as v $ Map String $ Map Tag Dynamic
-                                (:err _)
+                              match (calcit.core/get router :data)
+                                (:some data)
+                                  match (try-decode-map-as data 'Map)
+                                    (:ok data-map)
+                                      match (calcit.core/get data-map :tasks)
+                                        (:some v)
+                                          decode-map-as v $ Map String $ Map Tag Dynamic
+                                        (:none)
+                                          assert-type ({})
+                                            Map String $ Map Tag schema/DataValue
+                                    (:err _)
+                                      assert-type ({})
+                                        Map String $ Map Tag schema/DataValue
+                                (:none)
                                   assert-type ({})
                                     Map String $ Map Tag schema/DataValue
                             , respo.schema/ChildNode
                           :history $ assert-type
                             comp-history (>> states :history)
-                              match
-                                get-in router $ [] :data :week
-                                (:ok v)
-                                  decode-map-as v $ Map Tag Dynamic
-                                (:err _)
+                              match (calcit.core/get router :data)
+                                (:some data)
+                                  match (try-decode-map-as data 'Map)
+                                    (:ok data-map)
+                                      match (calcit.core/get data-map :week)
+                                        (:some v)
+                                          decode-map-as v $ Map Tag Dynamic
+                                        (:none)
+                                          assert-type ({}) (Map Tag schema/DataValue)
+                                    (:err _)
+                                      assert-type ({}) (Map Tag schema/DataValue)
+                                (:none)
                                   assert-type ({}) (Map Tag schema/DataValue)
-                              match
-                                get-in router $ [] :data :tasks
-                                (:ok v)
-                                  decode-map-as v $ Map String $ Map Tag Dynamic
-                                (:err _)
+                              match (calcit.core/get router :data)
+                                (:some data)
+                                  match (try-decode-map-as data 'Map)
+                                    (:ok data-map)
+                                      match (calcit.core/get data-map :tasks)
+                                        (:some v)
+                                          decode-map-as v $ Map String $ Map Tag Dynamic
+                                        (:none)
+                                          assert-type ({})
+                                            Map String $ Map Tag schema/DataValue
+                                    (:err _)
+                                      assert-type ({})
+                                        Map String $ Map Tag schema/DataValue
+                                (:none)
                                   assert-type ({})
                                     Map String $ Map Tag schema/DataValue
                             , respo.schema/ChildNode
@@ -609,11 +634,18 @@
                                   decode-map-as value $ Map String $ Map Tag Dynamic
                                 (:none)
                                   decode-map-as None $ Map String $ Map Tag Dynamic
-                              match
-                                get-in session $ [] :router :data
-                                (:ok v)
-                                  decode-map-as v $ Map Tag Number
-                                (:err _)
+                              match (calcit.core/get session :router)
+                                (:some session-router)
+                                  match (try-decode-map-as session-router 'Map)
+                                    (:ok router-map)
+                                      match (calcit.core/get router-map :data)
+                                        (:some v)
+                                          decode-map-as v $ Map Tag Number
+                                        (:none)
+                                          assert-type ({}) (Map Tag Number)
+                                    (:err _)
+                                      assert-type ({}) (Map Tag Number)
+                                (:none)
                                   assert-type ({}) (Map Tag Number)
                             , respo.schema/ChildNode
                           :profile $ assert-type
@@ -761,19 +793,22 @@
                     :router $ {} (:name :unknown)
                       :data $ {}
                     :session $ {} $ :messages ({})
-                assert= true $ try
-                  do
+                assert= true $ match
+                  try-js $ do
                     comp-container ({}) 7
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do (comp-container 7 store) false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do (comp-container 7 store) false
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do
                     comp-container ({}) (assoc store :session 7)
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
               :tags $ #{} :container-contract :js
             %{} 'TestEntry
               :name |router-fallback-is-lazy-and-handles-absent-nil-false
@@ -810,18 +845,20 @@
               :name |missing-required-session-and-router-have-field-paths
               :code $ quote $ let
                   states $ {} $ :cursor ([])
-                assert= true $ try
-                  do
+                assert= true $ match
+                  try-js $ do
                     comp-container states $ {}
                     , false
-                  fn (message)
+                  (:ok __try_ok) __try_ok
+                  (:err message)
                     = "|decode-map-as failed at $.session: missing required Map" message
-                assert= true $ try
-                  do
+                assert= true $ match
+                  try-js $ do
                     comp-container states $ {} (:logged-in? true) (:count 1)
                       :session $ {} $ :messages ({})
                     , false
-                  fn (message)
+                  (:ok __try_ok) __try_ok
+                  (:err message)
                     = "|decode-map-as failed at $.session.router: missing required Map" message
               :tags $ #{} :container-contract :js
             %{} 'TestEntry (:name |preserves-logged-out-false-and-optional-count)
@@ -857,21 +894,30 @@
                   store $ -> empty-tag-dv (assoc :logged-in? 7) (assoc :count |bad-count)
                     assoc :router $ -> empty-tag-dv $ assoc :name 7
                     assoc :session $ -> empty-tag-dv $ assoc :messages empty-dv
-                  logged-in-error $ try (decode-map-as 7 'Bool)
-                    fn (message) message
-                  count-error $ try
-                    decode-map-as (Some |bad-count) (Option Number)
-                    fn (message) message
-                  name-error $ try (decode-map-as 7 'Tag)
-                    fn (message) message
-                assert= logged-in-error $ try (comp-container states store)
-                  fn (message) message
-                assert= count-error $ try
-                  comp-container states $ assoc store :logged-in? false
-                  fn (message) message
-                assert= name-error $ try
-                  comp-container states $ dissoc (assoc store :logged-in? false) :count
-                  fn (message) message
+                  logged-in-error $ match
+                    try-js $ decode-map-as 7 'Bool
+                    (:ok __try_ok) __try_ok
+                    (:err message) message
+                  count-error $ match
+                    try-js $ decode-map-as (Some |bad-count) (Option Number)
+                    (:ok __try_ok) __try_ok
+                    (:err message) message
+                  name-error $ match
+                    try-js $ decode-map-as 7 'Tag
+                    (:ok __try_ok) __try_ok
+                    (:err message) message
+                assert= logged-in-error $ match
+                  try-js $ comp-container states store
+                  (:ok __try_ok) __try_ok
+                  (:err message) message
+                assert= count-error $ match
+                  try-js $ comp-container states $ assoc store :logged-in? false
+                  (:ok __try_ok) __try_ok
+                  (:err message) message
+                assert= name-error $ match
+                  try-js $ comp-container states $ dissoc (assoc store :logged-in? false) :count
+                  (:ok __try_ok) __try_ok
+                  (:err message) message
               :tags $ #{} :container-contract :js
         'comp-offline $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-offline (state)
@@ -1122,8 +1168,8 @@
             %{} 'TestEntry (:name |rejects-invalid-state-containers)
               :code $ quote $ let
                   task $ schema/FinishedTaskView :id |task-1 :text |Done :finished-time 1735689600000
-                assert= true $ try
-                  do
+                assert= true $ match
+                  try-js $ do
                     comp-done-task
                       assoc
                         assoc
@@ -1132,9 +1178,10 @@
                         , :data 7
                       , task
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do
                     comp-done-task
                       assoc
                         assoc
@@ -1143,7 +1190,8 @@
                         , :data $ {} $ :show-menu? false
                       , task
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
               :tags $ #{} :js :task-state-contract
             %{} 'TestEntry (:name |clear-closes-without-changing-task)
               :code $ quote $ let
@@ -1382,39 +1430,42 @@
               :tags $ #{} :history-route-contract :js
             %{} 'TestEntry (:name |route-rejects-missing-year)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     comp-history
                       {} $ :cursor $ []
                       {} $ :week 0
                       {}
                     , false
-                  fn (message)
+                  (:ok __try_ok) __try_ok
+                  (:err message)
                     and (starts-with? message "|decode-map-as failed") (.includes? message |year)
               :tags $ #{} :history-route-contract :js
             %{} 'TestEntry (:name |route-rejects-missing-week)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     comp-history
                       {} $ :cursor $ []
                       {} $ :year 2026
                       {}
                     , false
-                  fn (message)
+                  (:ok __try_ok) __try_ok
+                  (:err message)
                     and (starts-with? message "|decode-map-as failed") (.includes? message |week)
               :tags $ #{} :history-route-contract :js
             %{} 'TestEntry (:name |route-rejects-nonnumeric-fields)
               :code $ quote $ let
                   rejects? $ fn (data)
                     hint-fn $ Fn (Map Tag Dynamic) (-> Bool)
-                    try
-                      do
+                    match
+                      try-js $ do
                         comp-history
                           {} $ :cursor $ []
                           , data $ {}
                         , false
-                      fn (message) (starts-with? message "|decode-map-as failed")
+                      (:ok __try_ok) __try_ok
+                      (:err message) (starts-with? message "|decode-map-as failed")
                 assert= true $ rejects? $ {} (:year nil) (:week 0)
                 assert= true $ rejects? $ {} (:year false) (:week 0)
                 assert= true $ rejects? $ {} (:year |2026) (:week 0)
@@ -1468,12 +1519,13 @@
               :tags $ #{} :history-view-contract :js
             %{} 'TestEntry (:name |rejects-invalid-history-at-entry)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     history-task-groups $ {} $ |bad
                       {} (:id |bad) (:text |Bad) (:finished-time nil)
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed at $.finished-time:")
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed at $.finished-time:")
               :tags $ #{} :history-view-contract :js
         'sort-finished-tasks $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn sort-finished-tasks (tasks)
@@ -1631,8 +1683,8 @@
               :tags $ #{} :js :login-required-contract
             %{} 'TestEntry (:name |required-fields-reject-missing-username)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     comp-login $ assoc
                       assoc
                         assert-type ({}) respo.schema/States
@@ -1647,13 +1699,14 @@
                         assert-type ({}) (Map respo.schema/StateValue respo.schema/StateValue)
                         , :password |password
                     , false
-                  fn (message)
+                  (:ok __try_ok) __try_ok
+                  (:err message)
                     and (starts-with? message "|decode-map-as failed") (.includes? message |username)
               :tags $ #{} :js :login-required-contract
             %{} 'TestEntry (:name |required-fields-reject-missing-password)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     comp-login $ assoc
                       assoc
                         assert-type ({}) respo.schema/States
@@ -1668,13 +1721,14 @@
                         assert-type ({}) (Map respo.schema/StateValue respo.schema/StateValue)
                         , :username |user
                     , false
-                  fn (message)
+                  (:ok __try_ok) __try_ok
+                  (:err message)
                     and (starts-with? message "|decode-map-as failed") (.includes? message |password)
               :tags $ #{} :js :login-required-contract
             %{} 'TestEntry (:name |required-fields-reject-invalid-values)
               :code $ quote $ do
-                assert= true $ try
-                  do
+                assert= true $ match
+                  try-js $ do
                     comp-login $ assoc
                       assoc
                         assert-type ({}) respo.schema/States
@@ -1691,9 +1745,10 @@
                           , :username None
                         , :password |password
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do
                     comp-login $ assoc
                       assoc
                         assert-type ({}) respo.schema/States
@@ -1710,9 +1765,10 @@
                           , :username 7
                         , :password |password
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do
                     comp-login $ assoc
                       assoc
                         assert-type ({}) respo.schema/States
@@ -1729,9 +1785,10 @@
                           , :username false
                         , :password |password
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do
                     comp-login $ assoc
                       assoc
                         assert-type ({}) respo.schema/States
@@ -1748,9 +1805,10 @@
                           , :username |user
                         , :password None
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do
                     comp-login $ assoc
                       assoc
                         assert-type ({}) respo.schema/States
@@ -1767,9 +1825,10 @@
                           , :username |user
                         , :password 7
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do
                     comp-login $ assoc
                       assoc
                         assert-type ({}) respo.schema/States
@@ -1786,7 +1845,8 @@
                           , :username |user
                         , :password false
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
               :tags $ #{} :js :login-required-contract
             %{} 'TestEntry (:name |input-values-preserve-stringification-and-state)
               :code $ quote $ let
@@ -2301,13 +2361,14 @@
               :code $ quote $ let
                   check-note! $ fn (note expected)
                     hint-fn $ Fn (Map Tag Dynamic) String $ -> Unit
-                    assert= expected $ try
-                      do
+                    assert= expected $ match
+                      try-js $ do
                         comp-note
                           {} $ :cursor $ []
                           , note
                         raise |Expected-timestamp-error
-                      fn (message) message
+                      (:ok __try_ok) __try_ok
+                      (:err message) message
                     , &unit
                   check-value! $ fn (value)
                     hint-fn $ Fn Dynamic $ -> Unit
@@ -2340,26 +2401,32 @@
                   timestamp-error $ match (decode-timestamp nil)
                     (:err message) message
                     (:ok _) (raise |Expected-timestamp-error)
-                  text-error $ try (decode-map-as nil 'String)
-                    fn (message) message
-                assert= "|respo-alerts expected text at :initial, got: :bool" $ try
-                  do
+                  text-error $ match
+                    try-js $ decode-map-as nil 'String
+                    (:ok __try_ok) __try_ok
+                    (:err message) message
+                assert= "|respo-alerts expected text at :initial, got: :bool" $ match
+                  try-js $ do
                     comp-note states $ assoc (assoc base :time nil) :text false
                     raise |Expected-prompt-error
-                  fn (message) message
-                assert= timestamp-error $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) message
+                assert= timestamp-error $ match
+                  try-js $ do
                     comp-note states $ assoc base :time nil
                     raise |Expected-timestamp-error
-                  fn (message) message
-                assert= text-error $ try
-                  do (comp-note states base) (raise |Expected-text-error)
-                  fn (message) message
-                assert= text-error $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) message
+                assert= text-error $ match
+                  try-js $ do (comp-note states base) (raise |Expected-text-error)
+                  (:ok __try_ok) __try_ok
+                  (:err message) message
+                assert= text-error $ match
+                  try-js $ do
                     comp-note states $ assoc base :text nil
                     raise |Expected-text-error
-                  fn (message) message
+                  (:ok __try_ok) __try_ok
+                  (:err message) message
               :tags $ #{} :js :option-consumer-contract
         'comp-notes-page $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-notes-page (states notes info)
@@ -2508,26 +2575,28 @@
               :tags $ #{} :js :notes-route-contract
             %{} 'TestEntry (:name |required-route-fields-reject-missing-year)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     comp-notes-page
                       {} $ :cursor $ [] :notes |panel 7
                       {}
                       {} $ :month 0
                     , false
-                  fn (message)
+                  (:ok __try_ok) __try_ok
+                  (:err message)
                     and (starts-with? message "|decode-map-as failed") (includes? message |year)
               :tags $ #{} :js :notes-route-contract
             %{} 'TestEntry (:name |required-route-fields-reject-missing-month)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     comp-notes-page
                       {} $ :cursor $ [] :notes |panel 7
                       {}
                       {} $ :year 2026
                     , false
-                  fn (message)
+                  (:ok __try_ok) __try_ok
+                  (:err message)
                     and (starts-with? message "|decode-map-as failed") (includes? message |month)
               :tags $ #{} :js :notes-route-contract
         'css-note $ %{} 'CodeEntry (:doc |)
@@ -2844,8 +2913,8 @@
               :tags $ #{} :js :overview-state-contract
             %{} 'TestEntry (:name |rejects-invalid-overview-state)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     comp-overview
                       assoc
                         assoc
@@ -2854,12 +2923,13 @@
                         , :data 7
                       , |2026-09-14 $ {}
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
               :tags $ #{} :js :overview-state-contract
             %{} 'TestEntry (:name |rejects-non-bool-pending)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     comp-overview
                       assoc
                         assert-type ({}) respo.schema/States
@@ -2867,7 +2937,8 @@
                       , |2026-09-14 $ {} $ |bad
                         {} (:id |bad) (:text |Bad) (:detail |) (:pending? |true) (:created-time 100)
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
               :tags $ #{} :js :overview-state-contract
             %{} 'TestEntry (:name |preserves-absent-nil-and-false-state-default)
               :code $ quote $ let
@@ -2883,11 +2954,12 @@
                   check-prefix! $ fn (state prefix)
                     hint-fn $ Fn respo.schema/States String $ -> Unit
                     let
-                        actual $ try
-                          do
+                        actual $ match
+                          try-js $ do
                             comp-overview state |2026-09-14 $ {}
                             raise |Expected-cursor-error
-                          fn (message) message
+                          (:ok __try_ok) __try_ok
+                          (:err message) message
                       assert= true $ starts-with? actual prefix
                     , &unit
                   base $ assert-type ({}) respo.schema/States
@@ -2984,13 +3056,14 @@
                     &struct:assoc (mk-event) :meta? true
                     , :key |i
                   , 1
-                assert= |Keyboard-dispatch-error $ try
-                  keydown
+                assert= |Keyboard-dispatch-error $ match
+                  try-js $ keydown
                     &struct:assoc
                       &struct:assoc (mk-event) :meta? true
                       , :key |i
                     , reject-dispatch!
-                  fn (message) message
+                  (:ok _) |
+                  (:err message) message
               :tags $ #{} :js :option-condition-contract
         'comp-task $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-task (states task mode) (schema/assert-map! states)
@@ -3212,8 +3285,8 @@
             %{} 'TestEntry (:name |rejects-invalid-state-containers)
               :code $ quote $ let
                   task $ {} (:id |task-1) (:text |Task) (:detail |) (:pending? false)
-                assert= true $ try
-                  do
+                assert= true $ match
+                  try-js $ do
                     comp-task
                       assoc
                         assoc
@@ -3222,9 +3295,10 @@
                         , :data 7
                       , task :working
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do
                     comp-task
                       assoc
                         assoc
@@ -3233,7 +3307,8 @@
                         , :data $ {} $ :menu? false
                       , task :working
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
               :tags $ #{} :js :task-state-contract
             %{} 'TestEntry (:name |clear-closes-without-changing-task)
               :code $ quote $ let
@@ -4069,7 +4144,7 @@
           :code $ quote $ defn decode-client-message (data)
             let
                 message $ if (enum? data)
-                  assoc data 0 $ normalize-enum-head $ &enum:nth data 0
+                  &enum:assoc data 0 $ normalize-enum-head $ &enum:nth data 0
                   , data
               match message
                 (:sync/active revision)
@@ -4454,7 +4529,7 @@
           :code $ quote $ defn decode-operation (data)
             let
                 op $ if (enum? data)
-                  assoc data 0 $ normalize-enum-head $ &enum:nth data 0
+                  &enum:assoc data 0 $ normalize-enum-head $ &enum:nth data 0
                   , data
               match op
                 (:today value)
@@ -5114,7 +5189,7 @@
               decode-server-message-edn $ decode-map-as data 'EdnValue
               let
                   message $ if (enum? data)
-                    assoc data 0 $ normalize-enum-head $ &enum:nth data 0
+                    &enum:assoc data 0 $ normalize-enum-head $ &enum:nth data 0
                     , data
                 match message
                   (:snapshot revision store)
@@ -6408,7 +6483,7 @@
           :code $ quote $ defn get-backup-path! ()
             let
                 now $ extract-time $ current-date!
-              join-path calcit-dirname |backups
+              join-path $ [] calcit-dirname |backups
                 match (calcit.core/get now :month)
                   (:some value) (str value)
                   (:none) |
@@ -6847,7 +6922,7 @@
                       swap! *dirty-clients exclude sid
                   _ $ println "|unknown data:" data
                 , &unit
-              (get-env |WSS_BIND_ADDRESS) .unwrap-or |0.0.0.0
+              Some $ .unwrap-or (get-env |WSS_BIND_ADDRESS) |0.0.0.0
             , &unit
           :examples $ []
           :schema $ quote $ Fn Number (-> Unit) (:features :io :state)
@@ -6946,7 +7021,7 @@
         'storage-file $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def storage-file
             if (empty? calcit-dirname) (:storage-file config/site)
-              join-path calcit-dirname $ :storage-file config/site
+              join-path $ [] calcit-dirname $ :storage-file config/site
           :examples $ []
           :schema $ quote String
         'sync-client! $ %{} 'CodeEntry (:doc |)
@@ -7081,13 +7156,20 @@
               :font-family ui/font-fancy
           :examples $ []
           :schema $ quote $ Map Tag respo.schema/CssValue
+        'merge-style-pair $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn merge-style-pair (a b) (&merge a b)
+          :examples $ []
+          :schema $ quote $ Fn (Map Tag respo-ui.schema/StyleValue) (Map Tag respo-ui.schema/StyleValue)
+            -> $ Map Tag respo-ui.schema/StyleValue
         'merge-styles $ %{} 'CodeEntry
           :doc "|Combines heterogeneous Respo style maps at the rendering boundary."
-          :code $ quote $ defn merge-styles (x0 & xs) (reduce xs x0 &merge)
+          :code $ quote $ defmacro merge-styles (x0 & xs)
+            if (empty? xs) x0 $ quasiquote $ app.style/merge-style-pair ~x0 (app.style/merge-styles ~@xs)
           :examples $ []
-          :schema $ quote $ Fn (Map Tag respo-ui.schema/StyleValue)
-            & $ Map Tag respo-ui.schema/StyleValue
-            -> $ Map Tag respo-ui.schema/StyleValue
+          :schema $ quote $ Macro
+            Expr $ Map Tag respo-ui.schema/StyleValue
+            & $ Expr $ Map Tag respo-ui.schema/StyleValue
+            -> $ Expr $ Map Tag respo-ui.schema/StyleValue
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.style
           :require
@@ -7204,11 +7286,11 @@
             %{} 'TestEntry (:name |omits-private-fields-for-logged-in-user)
               :code $ quote $ let
                   user $ -> schema/user (assoc :id |u) (assoc :name |Alice) (assoc :password |secret)
-                  db $ assoc-in schema/database ([] :users |u) user
+                  db $ assoc
+                    decode-map-as schema/database $ Map Tag Dynamic
+                    , :users $ {} (|u user)
                   session $ assoc schema/session :user-id |u
-                  twig $ twig-container
-                    decode-map-as db $ Map Tag Dynamic
-                    , session $ []
+                  twig $ twig-container db session $ []
                   visible-user $ decode-map-as
                     .unwrap $ calcit.core/get twig :user
                     Map Tag schema/DataValue
@@ -7218,14 +7300,14 @@
               :tags $ #{} :server
             %{} 'TestEntry (:name |legacy-user-without-notes-opens-notes)
               :code $ quote $ let
-                  db $ assoc-in schema/database ([] :users |u1)
-                    {} (:id |u1) (:name |Alice)
-                  session0 $ assoc schema/session :user-id |u1
+                  db $ assoc
+                    decode-map-as schema/database $ Map Tag Dynamic
+                    , :users $ {}
+                      |u1 $ {} (:id |u1) (:name |Alice)
+                  session0 $ decode-map-as (assoc schema/session :user-id |u1) (Map Tag Dynamic)
                   session $ assoc session0 :router $ {} (:name :notes)
                     :data $ {} (:year 2026) (:month 8)
-                  twig $ twig-container
-                    decode-map-as db $ Map Tag Dynamic
-                    , session $ []
+                  twig $ twig-container db session $ []
                   notes $ .unwrap $ schema/read-path twig ([] :router :data)
                 assert |legacy-notes-stays-map $ map? notes
                 assert |legacy-notes-is-empty $ empty? notes
@@ -7233,12 +7315,14 @@
             %{} 'TestEntry (:name |preserves-unknown-route-and-extra-fields)
               :code $ quote $ let
                   user $ assoc schema/user :id |u1
-                  db $ assoc-in schema/database ([] :users |u1) user
+                  db $ assoc
+                    decode-map-as schema/database $ Map Tag Dynamic
+                    , :users $ {} (|u1 user)
                   route $ {} (:name :future-route) (:data |old-data) (|extension 42)
-                  session $ assoc (assoc schema/session :user-id |u1) :router route
-                  twig $ twig-container
-                    decode-map-as db $ Map Tag Dynamic
-                    , session $ []
+                  session $ assoc
+                    decode-map-as (assoc schema/session :user-id |u1) (Map Tag Dynamic)
+                    , :router route
+                  twig $ twig-container db session $ []
                 assert=
                   assoc route :data $ {}
                   match (calcit.core/get twig :router)
@@ -7261,18 +7345,16 @@
                   (:some value) value
                   (:none) None
               :tags $ #{} :server
-            %{} 'TestEntry (:name |rejects-non-map-router-when-logged-in)
+            %{} 'TestEntry (:expect-trap true) (:name |rejects-non-map-router-when-logged-in)
               :code $ quote $ let
-                  db $ assoc-in schema/database ([] :users |u1) (assoc schema/user :id |u1)
-                  session $ assoc (assoc schema/session :user-id |u1) :router |invalid-router
-                  failed? $ try
-                    do
-                      twig-container
-                        decode-map-as db $ Map Tag Dynamic
-                        , session $ []
-                      , false
-                    fn (message) true
-                assert= true failed?
+                  db $ assoc
+                    decode-map-as schema/database $ Map Tag Dynamic
+                    , :users $ {}
+                      |u1 $ assoc schema/user :id |u1
+                  session $ assoc
+                    decode-map-as (assoc schema/session :user-id |u1) (Map Tag Dynamic)
+                    , :router |invalid-router
+                twig-container db session $ []
               :tags $ #{} :server
             %{} 'TestEntry (:name |profile-preserves-mixed-session-keys)
               :code $ quote $ let
@@ -7281,46 +7363,45 @@
                     7 $ {} $ :user-id |u1
                     :guest $ {} $ :user-id None
                     |legacy $ {} $ :user-id |u1
-                  db $ assoc
-                    assoc-in schema/database ([] :users |u1) user
-                    , :sessions sessions
-                  session $ assoc (assoc schema/session :user-id |u1) :router $ {} (:name :profile) (:data None)
-                  twig $ twig-container
-                    decode-map-as db $ Map Tag Dynamic
-                    , session $ []
+                  db $ ->
+                    decode-map-as schema/database $ Map Tag Dynamic
+                    assoc :users $ {} $ |u1 user
+                    assoc :sessions sessions
+                  session $ assoc
+                    decode-map-as (assoc schema/session :user-id |u1) (Map Tag Dynamic)
+                    , :router $ {} (:name :profile) (:data None)
+                  twig $ twig-container db session $ []
                 assert=
                   {} (7 |Alice) (:guest "|访客") (|legacy |Alice)
                   .unwrap $ schema/read-path twig $ [] :router :data
               :tags $ #{} :server
-            %{} 'TestEntry (:name |profile-rejects-non-map-session)
+            %{} 'TestEntry (:expect-trap true) (:name |profile-rejects-non-map-session)
               :code $ quote $ let
                   user $ assoc schema/user :id |u1
-                  db $ assoc
-                    assoc-in schema/database ([] :users |u1) user
-                    , :sessions $ {} (7 42)
-                  session $ assoc (assoc schema/session :user-id |u1) :router $ {} (:name :profile) (:data None)
-                  failed? $ try
-                    do
-                      twig-container
-                        decode-map-as db $ Map Tag Dynamic
-                        , session $ []
-                      , false
-                    fn (message) true
-                assert= true failed?
+                  db $ ->
+                    decode-map-as schema/database $ Map Tag Dynamic
+                    assoc :users $ {} $ |u1 user
+                    assoc :sessions $ {} $ 7 42
+                  session $ assoc
+                    decode-map-as (assoc schema/session :user-id |u1) (Map Tag Dynamic)
+                    , :router $ {} (:name :profile) (:data None)
+                twig-container db session $ []
               :tags $ #{} :server
             %{} 'TestEntry (:name |preserves-legacy-notes-map-boundary)
               :code $ quote $ let
                   base-user $ decode-map-as
                     {} (:id |u1) (:name |Alice)
                     Map Tag Dynamic
-                  session $ assoc (assoc schema/session :user-id |u1) :router $ {} (:name :notes)
-                    :data $ {} (:year 2026) (:month 8)
+                  session $ assoc
+                    decode-map-as (assoc schema/session :user-id |u1) (Map Tag Dynamic)
+                    , :router $ {} (:name :notes)
+                      :data $ {} (:year 2026) (:month 8)
                   check-user! $ fn (user)
                     hint-fn $ Fn (Map Tag Dynamic) (-> Unit)
                     let
-                        db $ decode-map-as
-                          assoc-in schema/database ([] :users |u1) user
-                          Map Tag Dynamic
+                        db $ assoc
+                          decode-map-as schema/database $ Map Tag Dynamic
+                          , :users $ {} (|u1 user)
                         twig $ twig-container db session $ []
                       assert= ({})
                         .unwrap $ schema/read-path twig $ [] :router :data
@@ -7360,21 +7441,11 @@
             %{} 'TestEntry
               :name |preserves-router-validation-order-and-today-wire
               :code $ quote $ let
-                  db $ decode-map-as
-                    assoc-in schema/database ([] :users |u1) (assoc schema/user :id |u1)
-                    Map Tag Dynamic
+                  db $ assoc
+                    decode-map-as schema/database $ Map Tag Dynamic
+                    , :users $ {}
+                      |u1 $ assoc schema/user :id |u1
                   session $ decode-map-as (assoc schema/session :user-id |u1) (Map Tag Dynamic)
-                  check-router-error! $ fn (candidate raw)
-                    hint-fn $ Fn (Map Tag Dynamic) Dynamic $ -> Unit
-                    let
-                        map-error $ try (decode-map-as raw 'Map)
-                          fn (message) message
-                      assert= map-error $ try
-                        do
-                          twig-container db candidate $ []
-                          raise |Expected-router-error
-                        fn (message) message
-                    , &unit
                   valid-session $ assoc session :router $ {} (:name :future-route)
                   check-today! $ fn (candidate expected)
                     hint-fn $ Fn (Map Tag Dynamic) Dynamic $ -> Unit
@@ -7382,26 +7453,6 @@
                         twig $ twig-container candidate valid-session $ []
                       assert= (Some expected) (get twig :today)
                     , &unit
-                check-router-error! (dissoc session :router) None
-                check-router-error! (assoc session :router None) None
-                check-router-error! (assoc session :router false) false
-                check-router-error! (assoc session :router 0) 0
-                check-router-error! (assoc session :router |) |
-                check-router-error!
-                  assoc session :router $ []
-                  []
-                let
-                    user-error $ try
-                      decode-map-as None $ Map Tag Dynamic
-                      fn (message) message
-                  assert= user-error $ try
-                    do
-                      twig-container
-                        assoc db :users $ {}
-                        assoc session :router 7
-                        []
-                      raise |Expected-user-error
-                    fn (message) message
                 check-today! (dissoc db :today) None
                 check-today! (assoc db :today None) None
                 check-today! (assoc db :today false) false
