@@ -793,19 +793,22 @@
                     :router $ {} (:name :unknown)
                       :data $ {}
                     :session $ {} $ :messages ({})
-                assert= true $ try
-                  do
+                assert= true $ match
+                  try-js $ do
                     comp-container ({}) 7
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do (comp-container 7 store) false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do (comp-container 7 store) false
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do
                     comp-container ({}) (assoc store :session 7)
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
               :tags $ #{} :container-contract :js
             %{} 'TestEntry
               :name |router-fallback-is-lazy-and-handles-absent-nil-false
@@ -842,18 +845,20 @@
               :name |missing-required-session-and-router-have-field-paths
               :code $ quote $ let
                   states $ {} $ :cursor ([])
-                assert= true $ try
-                  do
+                assert= true $ match
+                  try-js $ do
                     comp-container states $ {}
                     , false
-                  fn (message)
+                  (:ok __try_ok) __try_ok
+                  (:err message)
                     = "|decode-map-as failed at $.session: missing required Map" message
-                assert= true $ try
-                  do
+                assert= true $ match
+                  try-js $ do
                     comp-container states $ {} (:logged-in? true) (:count 1)
                       :session $ {} $ :messages ({})
                     , false
-                  fn (message)
+                  (:ok __try_ok) __try_ok
+                  (:err message)
                     = "|decode-map-as failed at $.session.router: missing required Map" message
               :tags $ #{} :container-contract :js
             %{} 'TestEntry (:name |preserves-logged-out-false-and-optional-count)
@@ -889,21 +894,30 @@
                   store $ -> empty-tag-dv (assoc :logged-in? 7) (assoc :count |bad-count)
                     assoc :router $ -> empty-tag-dv $ assoc :name 7
                     assoc :session $ -> empty-tag-dv $ assoc :messages empty-dv
-                  logged-in-error $ try (decode-map-as 7 'Bool)
-                    fn (message) message
-                  count-error $ try
-                    decode-map-as (Some |bad-count) (Option Number)
-                    fn (message) message
-                  name-error $ try (decode-map-as 7 'Tag)
-                    fn (message) message
-                assert= logged-in-error $ try (comp-container states store)
-                  fn (message) message
-                assert= count-error $ try
-                  comp-container states $ assoc store :logged-in? false
-                  fn (message) message
-                assert= name-error $ try
-                  comp-container states $ dissoc (assoc store :logged-in? false) :count
-                  fn (message) message
+                  logged-in-error $ match
+                    try-js $ decode-map-as 7 'Bool
+                    (:ok __try_ok) __try_ok
+                    (:err message) message
+                  count-error $ match
+                    try-js $ decode-map-as (Some |bad-count) (Option Number)
+                    (:ok __try_ok) __try_ok
+                    (:err message) message
+                  name-error $ match
+                    try-js $ decode-map-as 7 'Tag
+                    (:ok __try_ok) __try_ok
+                    (:err message) message
+                assert= logged-in-error $ match
+                  try-js $ comp-container states store
+                  (:ok __try_ok) __try_ok
+                  (:err message) message
+                assert= count-error $ match
+                  try-js $ comp-container states $ assoc store :logged-in? false
+                  (:ok __try_ok) __try_ok
+                  (:err message) message
+                assert= name-error $ match
+                  try-js $ comp-container states $ dissoc (assoc store :logged-in? false) :count
+                  (:ok __try_ok) __try_ok
+                  (:err message) message
               :tags $ #{} :container-contract :js
         'comp-offline $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-offline (state)
@@ -1154,8 +1168,8 @@
             %{} 'TestEntry (:name |rejects-invalid-state-containers)
               :code $ quote $ let
                   task $ schema/FinishedTaskView :id |task-1 :text |Done :finished-time 1735689600000
-                assert= true $ try
-                  do
+                assert= true $ match
+                  try-js $ do
                     comp-done-task
                       assoc
                         assoc
@@ -1164,9 +1178,10 @@
                         , :data 7
                       , task
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do
                     comp-done-task
                       assoc
                         assoc
@@ -1175,7 +1190,8 @@
                         , :data $ {} $ :show-menu? false
                       , task
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
               :tags $ #{} :js :task-state-contract
             %{} 'TestEntry (:name |clear-closes-without-changing-task)
               :code $ quote $ let
@@ -1414,39 +1430,42 @@
               :tags $ #{} :history-route-contract :js
             %{} 'TestEntry (:name |route-rejects-missing-year)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     comp-history
                       {} $ :cursor $ []
                       {} $ :week 0
                       {}
                     , false
-                  fn (message)
+                  (:ok __try_ok) __try_ok
+                  (:err message)
                     and (starts-with? message "|decode-map-as failed") (.includes? message |year)
               :tags $ #{} :history-route-contract :js
             %{} 'TestEntry (:name |route-rejects-missing-week)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     comp-history
                       {} $ :cursor $ []
                       {} $ :year 2026
                       {}
                     , false
-                  fn (message)
+                  (:ok __try_ok) __try_ok
+                  (:err message)
                     and (starts-with? message "|decode-map-as failed") (.includes? message |week)
               :tags $ #{} :history-route-contract :js
             %{} 'TestEntry (:name |route-rejects-nonnumeric-fields)
               :code $ quote $ let
                   rejects? $ fn (data)
                     hint-fn $ Fn (Map Tag Dynamic) (-> Bool)
-                    try
-                      do
+                    match
+                      try-js $ do
                         comp-history
                           {} $ :cursor $ []
                           , data $ {}
                         , false
-                      fn (message) (starts-with? message "|decode-map-as failed")
+                      (:ok __try_ok) __try_ok
+                      (:err message) (starts-with? message "|decode-map-as failed")
                 assert= true $ rejects? $ {} (:year nil) (:week 0)
                 assert= true $ rejects? $ {} (:year false) (:week 0)
                 assert= true $ rejects? $ {} (:year |2026) (:week 0)
@@ -1500,12 +1519,13 @@
               :tags $ #{} :history-view-contract :js
             %{} 'TestEntry (:name |rejects-invalid-history-at-entry)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     history-task-groups $ {} $ |bad
                       {} (:id |bad) (:text |Bad) (:finished-time nil)
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed at $.finished-time:")
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed at $.finished-time:")
               :tags $ #{} :history-view-contract :js
         'sort-finished-tasks $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn sort-finished-tasks (tasks)
@@ -1663,8 +1683,8 @@
               :tags $ #{} :js :login-required-contract
             %{} 'TestEntry (:name |required-fields-reject-missing-username)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     comp-login $ assoc
                       assoc
                         assert-type ({}) respo.schema/States
@@ -1679,13 +1699,14 @@
                         assert-type ({}) (Map respo.schema/StateValue respo.schema/StateValue)
                         , :password |password
                     , false
-                  fn (message)
+                  (:ok __try_ok) __try_ok
+                  (:err message)
                     and (starts-with? message "|decode-map-as failed") (.includes? message |username)
               :tags $ #{} :js :login-required-contract
             %{} 'TestEntry (:name |required-fields-reject-missing-password)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     comp-login $ assoc
                       assoc
                         assert-type ({}) respo.schema/States
@@ -1700,13 +1721,14 @@
                         assert-type ({}) (Map respo.schema/StateValue respo.schema/StateValue)
                         , :username |user
                     , false
-                  fn (message)
+                  (:ok __try_ok) __try_ok
+                  (:err message)
                     and (starts-with? message "|decode-map-as failed") (.includes? message |password)
               :tags $ #{} :js :login-required-contract
             %{} 'TestEntry (:name |required-fields-reject-invalid-values)
               :code $ quote $ do
-                assert= true $ try
-                  do
+                assert= true $ match
+                  try-js $ do
                     comp-login $ assoc
                       assoc
                         assert-type ({}) respo.schema/States
@@ -1723,9 +1745,10 @@
                           , :username None
                         , :password |password
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do
                     comp-login $ assoc
                       assoc
                         assert-type ({}) respo.schema/States
@@ -1742,9 +1765,10 @@
                           , :username 7
                         , :password |password
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do
                     comp-login $ assoc
                       assoc
                         assert-type ({}) respo.schema/States
@@ -1761,9 +1785,10 @@
                           , :username false
                         , :password |password
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do
                     comp-login $ assoc
                       assoc
                         assert-type ({}) respo.schema/States
@@ -1780,9 +1805,10 @@
                           , :username |user
                         , :password None
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do
                     comp-login $ assoc
                       assoc
                         assert-type ({}) respo.schema/States
@@ -1799,9 +1825,10 @@
                           , :username |user
                         , :password 7
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do
                     comp-login $ assoc
                       assoc
                         assert-type ({}) respo.schema/States
@@ -1818,7 +1845,8 @@
                           , :username |user
                         , :password false
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
               :tags $ #{} :js :login-required-contract
             %{} 'TestEntry (:name |input-values-preserve-stringification-and-state)
               :code $ quote $ let
@@ -2333,13 +2361,14 @@
               :code $ quote $ let
                   check-note! $ fn (note expected)
                     hint-fn $ Fn (Map Tag Dynamic) String $ -> Unit
-                    assert= expected $ try
-                      do
+                    assert= expected $ match
+                      try-js $ do
                         comp-note
                           {} $ :cursor $ []
                           , note
                         raise |Expected-timestamp-error
-                      fn (message) message
+                      (:ok __try_ok) __try_ok
+                      (:err message) message
                     , &unit
                   check-value! $ fn (value)
                     hint-fn $ Fn Dynamic $ -> Unit
@@ -2372,26 +2401,32 @@
                   timestamp-error $ match (decode-timestamp nil)
                     (:err message) message
                     (:ok _) (raise |Expected-timestamp-error)
-                  text-error $ try (decode-map-as nil 'String)
-                    fn (message) message
-                assert= "|respo-alerts expected text at :initial, got: :bool" $ try
-                  do
+                  text-error $ match
+                    try-js $ decode-map-as nil 'String
+                    (:ok __try_ok) __try_ok
+                    (:err message) message
+                assert= "|respo-alerts expected text at :initial, got: :bool" $ match
+                  try-js $ do
                     comp-note states $ assoc (assoc base :time nil) :text false
                     raise |Expected-prompt-error
-                  fn (message) message
-                assert= timestamp-error $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) message
+                assert= timestamp-error $ match
+                  try-js $ do
                     comp-note states $ assoc base :time nil
                     raise |Expected-timestamp-error
-                  fn (message) message
-                assert= text-error $ try
-                  do (comp-note states base) (raise |Expected-text-error)
-                  fn (message) message
-                assert= text-error $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) message
+                assert= text-error $ match
+                  try-js $ do (comp-note states base) (raise |Expected-text-error)
+                  (:ok __try_ok) __try_ok
+                  (:err message) message
+                assert= text-error $ match
+                  try-js $ do
                     comp-note states $ assoc base :text nil
                     raise |Expected-text-error
-                  fn (message) message
+                  (:ok __try_ok) __try_ok
+                  (:err message) message
               :tags $ #{} :js :option-consumer-contract
         'comp-notes-page $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-notes-page (states notes info)
@@ -2540,26 +2575,28 @@
               :tags $ #{} :js :notes-route-contract
             %{} 'TestEntry (:name |required-route-fields-reject-missing-year)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     comp-notes-page
                       {} $ :cursor $ [] :notes |panel 7
                       {}
                       {} $ :month 0
                     , false
-                  fn (message)
+                  (:ok __try_ok) __try_ok
+                  (:err message)
                     and (starts-with? message "|decode-map-as failed") (includes? message |year)
               :tags $ #{} :js :notes-route-contract
             %{} 'TestEntry (:name |required-route-fields-reject-missing-month)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     comp-notes-page
                       {} $ :cursor $ [] :notes |panel 7
                       {}
                       {} $ :year 2026
                     , false
-                  fn (message)
+                  (:ok __try_ok) __try_ok
+                  (:err message)
                     and (starts-with? message "|decode-map-as failed") (includes? message |month)
               :tags $ #{} :js :notes-route-contract
         'css-note $ %{} 'CodeEntry (:doc |)
@@ -2876,8 +2913,8 @@
               :tags $ #{} :js :overview-state-contract
             %{} 'TestEntry (:name |rejects-invalid-overview-state)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     comp-overview
                       assoc
                         assoc
@@ -2886,12 +2923,13 @@
                         , :data 7
                       , |2026-09-14 $ {}
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
               :tags $ #{} :js :overview-state-contract
             %{} 'TestEntry (:name |rejects-non-bool-pending)
               :code $ quote $ assert= true
-                try
-                  do
+                match
+                  try-js $ do
                     comp-overview
                       assoc
                         assert-type ({}) respo.schema/States
@@ -2899,7 +2937,8 @@
                       , |2026-09-14 $ {} $ |bad
                         {} (:id |bad) (:text |Bad) (:detail |) (:pending? |true) (:created-time 100)
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
               :tags $ #{} :js :overview-state-contract
             %{} 'TestEntry (:name |preserves-absent-nil-and-false-state-default)
               :code $ quote $ let
@@ -2915,11 +2954,12 @@
                   check-prefix! $ fn (state prefix)
                     hint-fn $ Fn respo.schema/States String $ -> Unit
                     let
-                        actual $ try
-                          do
+                        actual $ match
+                          try-js $ do
                             comp-overview state |2026-09-14 $ {}
                             raise |Expected-cursor-error
-                          fn (message) message
+                          (:ok __try_ok) __try_ok
+                          (:err message) message
                       assert= true $ starts-with? actual prefix
                     , &unit
                   base $ assert-type ({}) respo.schema/States
@@ -3016,13 +3056,14 @@
                     &struct:assoc (mk-event) :meta? true
                     , :key |i
                   , 1
-                assert= |Keyboard-dispatch-error $ try
-                  keydown
+                assert= |Keyboard-dispatch-error $ match
+                  try-js $ keydown
                     &struct:assoc
                       &struct:assoc (mk-event) :meta? true
                       , :key |i
                     , reject-dispatch!
-                  fn (message) message
+                  (:ok _) |
+                  (:err message) message
               :tags $ #{} :js :option-condition-contract
         'comp-task $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-task (states task mode) (schema/assert-map! states)
@@ -3244,8 +3285,8 @@
             %{} 'TestEntry (:name |rejects-invalid-state-containers)
               :code $ quote $ let
                   task $ {} (:id |task-1) (:text |Task) (:detail |) (:pending? false)
-                assert= true $ try
-                  do
+                assert= true $ match
+                  try-js $ do
                     comp-task
                       assoc
                         assoc
@@ -3254,9 +3295,10 @@
                         , :data 7
                       , task :working
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
-                assert= true $ try
-                  do
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
+                assert= true $ match
+                  try-js $ do
                     comp-task
                       assoc
                         assoc
@@ -3265,7 +3307,8 @@
                         , :data $ {} $ :menu? false
                       , task :working
                     , false
-                  fn (message) (starts-with? message "|decode-map-as failed")
+                  (:ok __try_ok) __try_ok
+                  (:err message) (starts-with? message "|decode-map-as failed")
               :tags $ #{} :js :task-state-contract
             %{} 'TestEntry (:name |clear-closes-without-changing-task)
               :code $ quote $ let

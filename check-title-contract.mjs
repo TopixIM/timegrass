@@ -62,6 +62,16 @@ try {
   const containerData = JSON.parse(run(snapshot, 'query', 'def', 'app.comp.container/comp-container', '--format', 'json')).data;
   const containerTests = containerData.tests.filter(test => test.tags.includes('container-contract'));
   assert.equal(containerTests.length, 8, 'Replay loaded/offline boundaries, lazy router fallback, missing-field paths and scalar validation order');
+  const rewriteTryForJs = (node) => {
+    if (!Array.isArray(node)) return node;
+    const items = node.map(rewriteTryForJs);
+    if (items.length === 3 && items[0] === 'try' && Array.isArray(items[2]) && items[2][0] === 'fn' && Array.isArray(items[2][1]) && items[2][1].length === 1) {
+      const errVar = items[2][1][0];
+      const handlerBody = items[2].length === 3 ? items[2][2] : ['do', ...items[2].slice(2)];
+      return ['match', ['try-js', items[1]], [[':ok', '__try_ok'], '__try_ok'], [[':err', errVar], handlerBody]];
+    }
+    return items;
+  };
   const operations = [
     ['edit', 'def', 'app.client/prepare-host-tests!', '--input-format', 'json-ast', '--code',
       JSON.stringify(['defn', 'prepare-host-tests!', [], ['replay-auto-login-tests!'], ['app.comp.overview/replay-title-tests!'], '&unit'])],
@@ -84,7 +94,7 @@ try {
     ['edit', 'schema', 'app.comp.notes-page/replay-route-tests!', '--input-format', 'cirru', '--code',
       "quote $ Fn (-> Unit) (:features :io :js-ffi :state)"],
     ['edit', 'def', 'app.comp.overview/replay-title-tests!', '--input-format', 'json-ast', '--code',
-      JSON.stringify(['defn', 'replay-title-tests!', [], ...tests.map(test => test.code), ...sortTests.map(test => test.code), ...overviewTests.map(test => test.code), ...keydownTests.map(test => test.code), ['app.comp.login/replay-login-tests!'], ['app.comp.notes-page/replay-route-tests!'], ['app.comp.container/replay-container-tests!'], '&unit'])],
+      JSON.stringify(['defn', 'replay-title-tests!', [], ...tests.map(test => test.code), ...sortTests.map(test => rewriteTryForJs(test.code)), ...overviewTests.map(test => test.code), ...keydownTests.map(test => test.code), ['app.comp.login/replay-login-tests!'], ['app.comp.notes-page/replay-route-tests!'], ['app.comp.container/replay-container-tests!'], '&unit'])],
     ['edit', 'schema', 'app.comp.overview/replay-title-tests!', '--input-format', 'cirru', '--code',
       "quote $ Fn (-> Unit) (:features :io :js-ffi :state) (:open :reflect)"],
   ];
