@@ -68,7 +68,26 @@ try {
     if (items.length === 3 && items[0] === 'try' && Array.isArray(items[2]) && items[2][0] === 'fn' && Array.isArray(items[2][1]) && items[2][1].length === 1) {
       const errVar = items[2][1][0];
       const handlerBody = items[2].length === 3 ? items[2][2] : ['do', ...items[2].slice(2)];
-      return ['match', ['try-js', items[1]], [[':ok', '__try_ok'], '__try_ok'], [[':err', errVar], handlerBody]];
+      const okArm = handlerBody === errVar ? [[':ok', '_'], '|'] : [[':ok', '__try_ok'], '__try_ok'];
+      return ['match', ['try-js', items[1]], okArm, [[':err', errVar], handlerBody]];
+    }
+    if (
+      items.length === 4 &&
+      items[0] === 'match' &&
+      Array.isArray(items[1]) &&
+      items[1][0] === 'try-js' &&
+      Array.isArray(items[2]) &&
+      items[2].length === 2 &&
+      Array.isArray(items[2][0]) &&
+      items[2][0][0] === ':ok' &&
+      items[2][1] === '__try_ok' &&
+      Array.isArray(items[3]) &&
+      items[3].length === 2 &&
+      Array.isArray(items[3][0]) &&
+      items[3][0][0] === ':err' &&
+      items[3][1] === items[3][0][1]
+    ) {
+      return ['match', items[1], [[':ok', '_'], '|'], items[3]];
     }
     return items;
   };
@@ -78,7 +97,7 @@ try {
     ['edit', 'schema', 'app.client/prepare-host-tests!', '--input-format', 'cirru', '--code',
       "quote $ Fn (-> Unit) (:features :io :js-ffi :state)"],
     ['edit', 'def', 'app.comp.container/replay-container-tests!', '--input-format', 'json-ast', '--code',
-      JSON.stringify(['defn', 'replay-container-tests!', [], ...containerTests.map(test => test.code), '&unit'])],
+      JSON.stringify(['defn', 'replay-container-tests!', [], ...containerTests.map(test => rewriteTryForJs(test.code)), '&unit'])],
     ['edit', 'schema', 'app.comp.container/replay-container-tests!', '--input-format', 'cirru', '--code',
       "quote $ Fn (-> Unit) (:features :io :js-ffi :state)"],
     ['edit', 'def', 'app.client/replay-auto-login-tests!', '--input-format', 'json-ast', '--code',
