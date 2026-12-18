@@ -405,7 +405,7 @@
                     (:none)
                       comp-container None $ :store ready
               fn (op)
-                hint-fn $ Fn schema/Op $ -> Unit
+                fn-type $ Fn schema/Op $ -> Unit
                 dispatch! op
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :state)
@@ -542,7 +542,7 @@
           :code $ quote $ defcomp comp-container (states store)
             let
                 render-loaded $ fn ()
-                  hint-fn $ Fn $ -> respo.schema/Element
+                  fn-type $ Fn $ -> respo.schema/Element
                   let
                       states $ decode-map-as states 'Map
                       store $ decode-map-as store 'Map
@@ -552,7 +552,7 @@
                           raise "|decode-map-as failed at $.session: missing required Map"
                       router $ let
                           read-session-router $ fn ()
-                            hint-fn $ Fn $ -> Map
+                            fn-type $ Fn $ -> Map
                             match (calcit.core/get session :router)
                               (:some value) (decode-map-as value 'Map)
                               (:none)
@@ -679,7 +679,7 @@
                             decode-map-as None $ Map String Dynamic
                         {}
                         fn (info d!)
-                          hint-fn $ Fn (Map Tag respo-message.schema/MessageField)
+                          fn-type $ Fn (Map Tag respo-message.schema/MessageField)
                             Fn schema/Op $ -> Unit
                             -> Unit
                           match (get info :id)
@@ -935,7 +935,7 @@
                 {}
                   :style $ {} $ :cursor :pointer
                   :on-click $ fn (e d!)
-                    hint-fn $ Fn respo.schema/RespoEvent
+                    fn-type $ Fn respo.schema/RespoEvent
                       Fn schema/Op (-> Unit) (:features :io :state)
                       -> Unit
                       :features :io :state
@@ -1047,7 +1047,7 @@
                       {} $ :background-color $ hsl 0 0 94
                       {}
                   :on-click $ fn (e d!)
-                    hint-fn $ Fn respo.schema/RespoEvent
+                    fn-type $ Fn respo.schema/RespoEvent
                       Fn schema/Op (-> Unit) (:features :io :state)
                       -> Unit
                       :features :io :state
@@ -1068,12 +1068,12 @@
                     :items $ [] $ respo-alerts.schema/MenuItem :item :put-back "|Put back"
                   , show-menu?
                     fn (d!)
-                      hint-fn $ Fn
+                      fn-type $ Fn
                         Fn schema/Op $ -> Unit
                         -> Unit
                       d! $ app.schema/Op :states cursor $ assoc state :show-menu? false
                     fn (item d!)
-                      hint-fn $ Fn (JsNullish respo-alerts.schema/MenuItem)
+                      fn-type $ Fn (JsNullish respo-alerts.schema/MenuItem)
                         Fn schema/Op $ -> Unit
                         -> Unit
                       d! $ app.schema/Op :states cursor $ assoc state :show-menu? false
@@ -1149,7 +1149,7 @@
                     .unwrap $ .get (:event tree) :click
                   calls $ ref 0
                   dispatch! $ fn (op)
-                    hint-fn $ Fn schema/Op $ -> Unit
+                    fn-type $ Fn schema/Op $ -> Unit
                     match op
                       (:states path payload)
                         do (assert= cursor path)
@@ -1159,7 +1159,7 @@
                     , &unit
                 click
                     fn ()
-                      hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                      fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                       respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                   , dispatch!
                 assert= 1 @calls
@@ -1213,12 +1213,12 @@
                       , :cursor cursor
                     , :data state
                   element $ fn (node)
-                    hint-fn $ Fn respo.schema/RenderNode $ -> respo.schema/Element
+                    fn-type $ Fn respo.schema/RenderNode $ -> respo.schema/Element
                     match node
                       (:element value) value
                       (:component _) (raise |Expected-element)
                   child $ fn (parent index)
-                    hint-fn $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
+                    fn-type $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
                     .unwrap $ :node $ .unwrap
                       nth (:children parent) index
                   root $ element $ .unwrap
@@ -1235,7 +1235,7 @@
                     .unwrap $ .get (:event button) :click
                   calls $ ref 0
                   dispatch! $ fn (operation)
-                    hint-fn $ Fn schema/Op $ -> Unit
+                    fn-type $ Fn schema/Op $ -> Unit
                     match operation
                       (:states path payload)
                         do (assert= cursor path)
@@ -1245,7 +1245,7 @@
                     , &unit
                 click
                     fn ()
-                      hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                      fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                       respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                   , dispatch!
                 assert= 1 @calls
@@ -1271,12 +1271,12 @@
                       , :cursor cursor
                     , :data state
                   element $ fn (node)
-                    hint-fn $ Fn respo.schema/RenderNode $ -> respo.schema/Element
+                    fn-type $ Fn respo.schema/RenderNode $ -> respo.schema/Element
                     match node
                       (:element value) value
                       (:component _) (raise |Expected-element)
                   child $ fn (parent index)
-                    hint-fn $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
+                    fn-type $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
                     .unwrap $ :node $ .unwrap
                       nth (:children parent) index
                   root $ element $ .unwrap
@@ -1295,7 +1295,7 @@
                     .unwrap $ .get (:event button) :click
                   calls $ ref 0
                   dispatch! $ fn (operation)
-                    hint-fn $ Fn schema/Op $ -> Unit
+                    fn-type $ Fn schema/Op $ -> Unit
                     match operation
                       (:states path payload)
                         do (assert= cursor path)
@@ -1306,7 +1306,7 @@
                     , &unit
                 click
                     fn ()
-                      hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                      fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                       respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                   , dispatch!
                 assert= 2 @calls
@@ -1349,7 +1349,7 @@
                           :color $ hsl 200 80 80
                           :cursor :pointer
                         fn (e d!)
-                          hint-fn $ Fn respo.schema/RespoEvent
+                          fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op (-> Unit) (:features :io :state)
                             -> Unit
                             :features :io :state
@@ -1365,7 +1365,7 @@
                           :color $ hsl 200 80 80
                           :cursor :pointer
                         fn (e d!)
-                          hint-fn $ Fn respo.schema/RespoEvent
+                          fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op (-> Unit) (:features :io :state)
                             -> Unit
                             :features :io :state
@@ -1457,7 +1457,7 @@
             %{} 'TestEntry (:name |route-rejects-nonnumeric-fields)
               :code $ quote $ let
                   rejects? $ fn (data)
-                    hint-fn $ Fn (Map Tag Dynamic) (-> Bool)
+                    fn-type $ Fn (Map Tag Dynamic) (-> Bool)
                     match
                       try-js $ do
                         comp-history
@@ -1489,7 +1489,7 @@
                   (:ok task) task
                   (:err message) (raise message)
               group-by $ fn (task)
-                hint-fn $ Fn schema/FinishedTaskView $ -> String
+                fn-type $ Fn schema/FinishedTaskView $ -> String
                 format-timestamp (:finished-time task) |YYYY-MM-DD
           :examples $ []
           :schema $ quote $ Fn
@@ -1530,7 +1530,7 @@
         'sort-finished-tasks $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn sort-finished-tasks (tasks)
             &list:sort-by tasks $ fn (task)
-              hint-fn $ Fn schema/FinishedTaskView $ -> Number
+              fn-type $ Fn schema/FinishedTaskView $ -> Number
               negate $ :finished-time task
           :examples $ []
           :schema $ quote $ Fn (List schema/FinishedTaskView)
@@ -1600,7 +1600,7 @@
                         :value $ :username credentials
                         :style ui/input
                         :on-input $ fn (e d!)
-                          hint-fn $ Fn respo.schema/RespoEvent
+                          fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op $ -> Unit
                             -> Unit
                           d! $ schema/Op :states cursor $ assoc state :username
@@ -1611,7 +1611,7 @@
                         :value $ :password credentials
                         :style ui/input
                         :on-input $ fn (e d!)
-                          hint-fn $ Fn respo.schema/RespoEvent
+                          fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op $ -> Unit
                             -> Unit
                           d! $ schema/Op :states cursor $ assoc state :password
@@ -1865,12 +1865,12 @@
                       , :password |existing-password
                     , :extra |preserved
                   element $ fn (node)
-                    hint-fn $ Fn respo.schema/RenderNode $ -> respo.schema/Element
+                    fn-type $ Fn respo.schema/RenderNode $ -> respo.schema/Element
                     match node
                       (:element value) value
                       (:component _) (raise |Expected-login-element)
                   child $ fn (parent index)
-                    hint-fn $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
+                    fn-type $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
                     .unwrap $ :node $ .unwrap
                       nth (:children parent) index
                   root $ element $ .unwrap
@@ -1888,13 +1888,13 @@
                     element $ child content 2
                     , 0
                   check-input! $ fn (input event field expected)
-                    hint-fn $ Fn respo.schema/Element respo.schema/RespoEvent Tag String $ -> Unit
+                    fn-type $ Fn respo.schema/Element respo.schema/RespoEvent Tag String $ -> Unit
                     let
                         handler $ .unwrap $ js-nullish->option
                           .unwrap $ .get (:event input) :input
                         calls $ ref 0
                         dispatch! $ fn (operation)
-                          hint-fn $ Fn schema/Op $ -> Unit
+                          fn-type $ Fn schema/Op $ -> Unit
                           match operation
                             (:states path payload)
                               do (assert= cursor path)
@@ -1905,78 +1905,78 @@
                       handler event dispatch!
                       assert= 1 @calls
                 check-input! username
-                  (fn () (hint-fn (Fn (-> respo.schema/RespoEvent) (:features :js-ffi))) (respo.util.format/event->edn (js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent)))
+                  (fn () (fn-type (Fn (-> respo.schema/RespoEvent) (:features :js-ffi))) (respo.util.format/event->edn (js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent)))
                   , :username $ str nil
                 check-input! username
                   &struct:assoc
                       fn ()
-                        hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                        fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                         respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                     , :value nil
                   , :username $ str nil
                 check-input! username
                   &struct:assoc
                       fn ()
-                        hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                        fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                         respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                     , :value false
                   , :username $ str false
                 check-input! username
                   &struct:assoc
                       fn ()
-                        hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                        fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                         respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                     , :value 0
                   , :username $ str 0
                 check-input! username
                   &struct:assoc
                       fn ()
-                        hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                        fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                         respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                     , :value |
                   , :username $ str |
                 check-input! username
                   &struct:assoc
                       fn ()
-                        hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                        fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                         respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                     , :value |changed
                   , :username $ str |changed
                 check-input! password
-                  (fn () (hint-fn (Fn (-> respo.schema/RespoEvent) (:features :js-ffi))) (respo.util.format/event->edn (js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent)))
+                  (fn () (fn-type (Fn (-> respo.schema/RespoEvent) (:features :js-ffi))) (respo.util.format/event->edn (js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent)))
                   , :password $ str nil
                 check-input! password
                   &struct:assoc
                       fn ()
-                        hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                        fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                         respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                     , :value nil
                   , :password $ str nil
                 check-input! password
                   &struct:assoc
                       fn ()
-                        hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                        fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                         respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                     , :value false
                   , :password $ str false
                 check-input! password
                   &struct:assoc
                       fn ()
-                        hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                        fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                         respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                     , :value 0
                   , :password $ str 0
                 check-input! password
                   &struct:assoc
                       fn ()
-                        hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                        fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                         respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                     , :value |
                   , :password $ str |
                 check-input! password
                   &struct:assoc
                       fn ()
-                        hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                        fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                         respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                     , :value |changed
                   , :password $ str |changed
@@ -1991,7 +1991,7 @@
         'on-submit $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn on-submit (username password signup?)
             fn (_event dispatch!)
-              hint-fn $ Fn respo.schema/RespoEvent
+              fn-type $ Fn respo.schema/RespoEvent
                 Fn schema/Op $ -> Unit
                 -> Unit
               dispatch! $ if signup?
@@ -2011,10 +2011,10 @@
                   handler $ on-submit |type-test-user |type-test-password false
                   event $
                     fn ()
-                      hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                      fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                       respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                   dispatch! $ fn (op)
-                    hint-fn $ Fn schema/Op $ -> Unit
+                    fn-type $ Fn schema/Op $ -> Unit
                     assert=
                       schema/Op :user/log-in $ [] |type-test-user |type-test-password
                       , op
@@ -2030,10 +2030,10 @@
                   handler $ on-submit |type-test-user |type-test-password true
                   event $
                     fn ()
-                      hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                      fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                       respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                   dispatch! $ fn (op)
-                    hint-fn $ Fn schema/Op $ -> Unit
+                    fn-type $ Fn schema/Op $ -> Unit
                     assert=
                       schema/Op :user/sign-up $ [] |type-test-user |type-test-password
                       , op
@@ -2100,7 +2100,7 @@
                     :style $ {} (:cursor |pointer) (:user-select :none)
                     :tab-index 0
                     :on-click $ fn (e d!)
-                      hint-fn $ Fn respo.schema/RespoEvent
+                      fn-type $ Fn respo.schema/RespoEvent
                         Fn schema/Op (-> Unit) (:features :io :state)
                         -> Unit
                         :features :io :state
@@ -2217,7 +2217,7 @@
                     {} $ :opacity 1
                     {}
                 :on-click $ fn (e d!)
-                  hint-fn $ Fn respo.schema/RespoEvent
+                  fn-type $ Fn respo.schema/RespoEvent
                     Fn schema/Op (-> Unit) (:features :io :state)
                     -> Unit
                     :features :io :state
@@ -2299,12 +2299,12 @@
                     comp-icon :edit
                       &{} :font-size 16 :cursor :pointer :color $ hsl 200 80 80
                       fn (e d!)
-                        hint-fn $ Fn respo.schema/RespoEvent
+                        fn-type $ Fn respo.schema/RespoEvent
                           Fn schema/Op (-> Unit) (:features :io :state)
                           -> Unit
                           :features :io :state
                         .show edit-plugin d! $ fn (result)
-                          hint-fn $ Fn String $ -> Unit
+                          fn-type $ Fn String $ -> Unit
                           d! $ schema/Op :note/edit $ schema/NoteEdit :id
                             match (calcit.core/get note :id)
                               (:some value) (decode-map-as value 'String)
@@ -2316,12 +2316,12 @@
                     comp-icon :delete
                       &{} :font-size 16 :cursor :pointer :color $ hsl 10 80 60
                       fn (e d!)
-                        hint-fn $ Fn respo.schema/RespoEvent
+                        fn-type $ Fn respo.schema/RespoEvent
                           Fn schema/Op (-> Unit) (:features :io :state)
                           -> Unit
                           :features :io :state
                         .show remove-plugin d! $ fn ()
-                          hint-fn $ Fn $ -> Unit
+                          fn-type $ Fn $ -> Unit
                           d! $ schema/Op :note/remove $ match (calcit.core/get note :id)
                             (:some value) (decode-map-as value 'String)
                             (:none) (decode-map-as None 'String)
@@ -2360,7 +2360,7 @@
             %{} 'TestEntry (:name |preserves-timestamp-decoder-errors)
               :code $ quote $ let
                   check-note! $ fn (note expected)
-                    hint-fn $ Fn (Map Tag Dynamic) String $ -> Unit
+                    fn-type $ Fn (Map Tag Dynamic) String $ -> Unit
                     assert= expected $ match
                       try-js $ do
                         comp-note
@@ -2371,7 +2371,7 @@
                       (:err message) message
                     , &unit
                   check-value! $ fn (value)
-                    hint-fn $ Fn Dynamic $ -> Unit
+                    fn-type $ Fn Dynamic $ -> Unit
                     match (decode-timestamp value)
                       (:err message)
                         check-note!
@@ -2458,12 +2458,12 @@
                       comp-icon :plus
                         &{} :font-size 16 :color (hsl 200 80 80) :cursor :pointer
                         fn (e d!)
-                          hint-fn $ Fn respo.schema/RespoEvent
+                          fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op (-> Unit) (:features :io :state)
                             -> Unit
                             :features :io :state
                           .show add-plugin d! $ fn (result)
-                            hint-fn $ Fn String $ -> Unit
+                            fn-type $ Fn String $ -> Unit
                             d! $ schema/Op :note/add result
                             , &unit
                           , &unit
@@ -2474,7 +2474,7 @@
                           :color $ hsl 200 80 80
                           :cursor :pointer
                         fn (e d!)
-                          hint-fn $ Fn respo.schema/RespoEvent
+                          fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op (-> Unit) (:features :io :state)
                             -> Unit
                             :features :io :state
@@ -2488,7 +2488,7 @@
                           :color $ hsl 200 80 80
                           :cursor :pointer
                         fn (e d!)
-                          hint-fn $ Fn respo.schema/RespoEvent
+                          fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op (-> Unit) (:features :io :state)
                             -> Unit
                             :features :io :state
@@ -2644,20 +2644,20 @@
                 event $ &struct:assoc
                   &struct:assoc
                       fn ()
-                        hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                        fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                         respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                     , :key-code 13
                   , :shift? true
                 op $ schema/Op :user/log-in $ [] |type-test-user |type-test-password
                 handler $ fn (e d!)
-                  hint-fn $ Fn respo.schema/RespoEvent
+                  fn-type $ Fn respo.schema/RespoEvent
                     Fn schema/Op $ -> Unit
                     -> Unit
                   assert= event e
                   reset! calls $ inc @calls
                   d! op
                 dispatch! $ fn (received)
-                  hint-fn $ Fn schema/Op $ -> Unit
+                  fn-type $ Fn schema/Op $ -> Unit
                   assert= op received
                   reset! dispatches $ inc @dispatches
                   , &unit
@@ -2687,12 +2687,12 @@
           :code $ quote $ defcomp comp-overview (states today tasks) (schema/assert-map! states)
             let
                 working-tasks $ .filter-kv tasks $ fn (key task)
-                  hint-fn $ Fn String (Map Tag TaskValue) (-> Bool)
+                  fn-type $ Fn String (Map Tag TaskValue) (-> Bool)
                   not $ match (calcit.core/get task :pending?)
                     (:some value) (decode-map-as value 'Bool)
                     (:none) (decode-map-as None 'Bool)
                 pending-tasks $ .filter-kv tasks $ fn (key task)
-                  hint-fn $ Fn String (Map Tag TaskValue) (-> Bool)
+                  fn-type $ Fn String (Map Tag TaskValue) (-> Bool)
                   match (calcit.core/get task :pending?)
                     (:some value) (decode-map-as value 'Bool)
                     (:none) (decode-map-as None 'Bool)
@@ -2734,12 +2734,12 @@
                       Some $ comp-icon :plus
                         &{} :font-size 14 :color (hsl 200 80 80) :cursor :pointer
                         fn (e d!)
-                          hint-fn $ Fn respo.schema/RespoEvent
+                          fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op (-> Unit) (:features :io :state)
                             -> Unit
                             :features :io :state
                           .show create-plugin d! $ fn (result)
-                            hint-fn $ Fn String $ -> Unit
+                            fn-type $ Fn String $ -> Unit
                             d! $ schema/Op :task/create-working result
                             , &unit
                           , &unit
@@ -2747,7 +2747,7 @@
                         Fn schema/Op $ -> Unit
                         -> Unit
                     comp-global-keydown $ fn (e d!)
-                      hint-fn $ Fn respo.schema/RespoEvent
+                      fn-type $ Fn respo.schema/RespoEvent
                         Fn schema/Op $ -> Unit
                         -> Unit
                       when
@@ -2759,7 +2759,7 @@
                             js-nullish->option $ :key e
                             , |
                         .show create-plugin d! $ fn (result)
-                          hint-fn $ Fn String $ -> Unit
+                          fn-type $ Fn String $ -> Unit
                           d! $ schema/Op :task/create-working result
                           , &unit
                       , &unit
@@ -2792,7 +2792,7 @@
                       comp-title |Later
                         assert-type None $ Option respo.schema/Component
                         Some $ fn (e d!)
-                          hint-fn $ Fn respo.schema/RespoEvent
+                          fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op $ -> Unit
                             -> Unit
                           d! $ schema/Op :states cursor $ assoc state :show-later?
@@ -2824,7 +2824,7 @@
                           {}
                             :style $ {} $ :font-size 16
                             :on-click $ fn (e d!)
-                              hint-fn $ Fn respo.schema/RespoEvent
+                              fn-type $ Fn respo.schema/RespoEvent
                                 Fn schema/Op (-> Unit) (:features :io :state)
                                 -> Unit
                                 :features :io :state
@@ -2871,12 +2871,12 @@
                     |working $ {} (:id |working) (:text |Working) (:detail |) (:pending? false) (:created-time 100)
                     |pending $ {} (:id |pending) (:text |Pending) (:detail |) (:pending? true) (:created-time 200)
                   element $ fn (node)
-                    hint-fn $ Fn respo.schema/RenderNode $ -> respo.schema/Element
+                    fn-type $ Fn respo.schema/RenderNode $ -> respo.schema/Element
                     match node
                       (:element value) value
                       (:component _) (raise |Expected-element)
                   child $ fn (parent index)
-                    hint-fn $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
+                    fn-type $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
                     .unwrap $ :node $ .unwrap
                       nth (:children parent) index
                   root $ element $ .unwrap
@@ -2893,7 +2893,7 @@
                     .unwrap $ .get (:event title-tree) :click
                   calls $ ref 0
                   dispatch! $ fn (op)
-                    hint-fn $ Fn schema/Op $ -> Unit
+                    fn-type $ Fn schema/Op $ -> Unit
                     match op
                       (:states path payload)
                         do (assert= cursor path)
@@ -2905,7 +2905,7 @@
                 assert= 1 $ count $ :children pending
                 click
                     fn ()
-                      hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                      fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                       respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                   , dispatch!
                 assert= 1 @calls
@@ -2952,7 +2952,7 @@
             %{} 'TestEntry (:name |preserves-required-cursor-decoder-errors)
               :code $ quote $ let
                   check-prefix! $ fn (state prefix)
-                    hint-fn $ Fn respo.schema/States String $ -> Unit
+                    fn-type $ Fn respo.schema/States String $ -> Unit
                     let
                         actual $ match
                           try-js $ do
@@ -2964,7 +2964,7 @@
                     , &unit
                   base $ assert-type ({}) respo.schema/States
                   check-value! $ fn (value)
-                    hint-fn $ Fn respo.schema/StateValue $ -> Unit
+                    fn-type $ Fn respo.schema/StateValue $ -> Unit
                     check-prefix! (assoc base :cursor value) "|[Respo] expected states cursor as a list, got:"
                     , &unit
                 match
@@ -2980,16 +2980,16 @@
             %{} 'TestEntry (:name |preserves-keyboard-selection-and-dispatch)
               :code $ quote $ let
                   element $ fn (node)
-                    hint-fn $ Fn respo.schema/RenderNode $ -> respo.schema/Element
+                    fn-type $ Fn respo.schema/RenderNode $ -> respo.schema/Element
                     match node
                       (:element value) value
                       (:component _) (raise |Expected-element)
                   child $ fn (parent index)
-                    hint-fn $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
+                    fn-type $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
                     .unwrap $ :node $ .unwrap
                       nth (:children parent) index
                   mk-event $ fn ()
-                    hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                    fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                     respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                   root $ element $ .unwrap
                     :tree $ comp-overview
@@ -3007,17 +3007,17 @@
                     .unwrap $ .get (:event tree) :keydown
                   calls $ ref 0
                   dispatch! $ fn (op)
-                    hint-fn $ Fn schema/Op $ -> Unit
+                    fn-type $ Fn schema/Op $ -> Unit
                     swap! calls inc
                     , &unit
                   check-event! $ fn (event expected)
-                    hint-fn $ Fn respo.schema/RespoEvent Number $ -> Unit
+                    fn-type $ Fn respo.schema/RespoEvent Number $ -> Unit
                     reset! calls 0
                     assert= &unit $ keydown event dispatch!
                     assert= expected @calls
                     , &unit
                   reject-dispatch! $ fn (op)
-                    hint-fn $ Fn schema/Op $ -> Unit
+                    fn-type $ Fn schema/Op $ -> Unit
                     raise |Keyboard-dispatch-error
                 check-event! (mk-event) 0
                 check-event!
@@ -3117,7 +3117,7 @@
                       {}
                     {}
                   :on-click $ fn (e d!)
-                    hint-fn $ Fn respo.schema/RespoEvent
+                    fn-type $ Fn respo.schema/RespoEvent
                       Fn schema/Op (-> Unit) (:features :io :state)
                       -> Unit
                       :features :io :state
@@ -3125,7 +3125,7 @@
                     , &unit
                   :on $ {} $ :dragend
                     fn (e d!)
-                      hint-fn $ Fn respo.schema/RespoEvent
+                      fn-type $ Fn respo.schema/RespoEvent
                         Fn schema/Op (-> Unit) (:features :io :state)
                         -> Unit
                         :features :io :state
@@ -3146,13 +3146,13 @@
                       respo-alerts.schema/MenuItem :item :remove |Remove
                   , menu?
                     fn (d!)
-                      hint-fn $ Fn
+                      fn-type $ Fn
                         Fn schema/Op $ -> Unit
                         -> Unit
                       d! $ app.schema/Op :states cursor $ assoc state :menu? false
                       , &unit
                     fn (item d!)
-                      hint-fn $ Fn (JsNullish respo-alerts.schema/MenuItem)
+                      fn-type $ Fn (JsNullish respo-alerts.schema/MenuItem)
                         Fn schema/Op $ -> Unit
                         -> Unit
                       match (js-nullish->option item)
@@ -3174,7 +3174,7 @@
                                 do
                                   d! $ app.schema/Op :states cursor new-state
                                   .show update-plugin d! $ fn (text)
-                                    hint-fn $ Fn String $ -> Unit
+                                    fn-type $ Fn String $ -> Unit
                                     d! $ app.schema/Op :task/update-working $ schema/TaskEdit :id task-id :text (decode-map-as text 'String)
                                     , &unit
                               (:copy)
@@ -3185,7 +3185,7 @@
                                 do
                                   d! $ app.schema/Op :states cursor new-state
                                   .show delete-plugin d! $ fn ()
-                                    hint-fn $ Fn $ -> Unit
+                                    fn-type $ Fn $ -> Unit
                                     d! $ app.schema/Op :task/remove-working task-id
                                     , &unit
                                   , &unit
@@ -3266,7 +3266,7 @@
                     .unwrap $ .get (:event tree) :click
                   calls $ ref 0
                   dispatch! $ fn (op)
-                    hint-fn $ Fn schema/Op $ -> Unit
+                    fn-type $ Fn schema/Op $ -> Unit
                     match op
                       (:states path payload)
                         do (assert= cursor path)
@@ -3276,7 +3276,7 @@
                     , &unit
                 click
                     fn ()
-                      hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                      fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                       respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                   , dispatch!
                 assert= 1 @calls
@@ -3330,12 +3330,12 @@
                       , :cursor cursor
                     , :data state
                   element $ fn (node)
-                    hint-fn $ Fn respo.schema/RenderNode $ -> respo.schema/Element
+                    fn-type $ Fn respo.schema/RenderNode $ -> respo.schema/Element
                     match node
                       (:element value) value
                       (:component _) (raise |Expected-element)
                   child $ fn (parent index)
-                    hint-fn $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
+                    fn-type $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
                     .unwrap $ :node $ .unwrap
                       nth (:children parent) index
                   root $ element $ .unwrap
@@ -3354,7 +3354,7 @@
                     .unwrap $ .get (:event button) :click
                   calls $ ref 0
                   dispatch! $ fn (operation)
-                    hint-fn $ Fn schema/Op $ -> Unit
+                    fn-type $ Fn schema/Op $ -> Unit
                     match operation
                       (:states path payload)
                         do (assert= cursor path)
@@ -3364,7 +3364,7 @@
                     , &unit
                 click
                     fn ()
-                      hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                      fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                       respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                   , dispatch!
                 assert= 1 @calls
@@ -3390,12 +3390,12 @@
                       , :cursor cursor
                     , :data state
                   element $ fn (node)
-                    hint-fn $ Fn respo.schema/RenderNode $ -> respo.schema/Element
+                    fn-type $ Fn respo.schema/RenderNode $ -> respo.schema/Element
                     match node
                       (:element value) value
                       (:component _) (raise |Expected-element)
                   child $ fn (parent index)
-                    hint-fn $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
+                    fn-type $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
                     .unwrap $ :node $ .unwrap
                       nth (:children parent) index
                   root $ element $ .unwrap
@@ -3416,7 +3416,7 @@
                     .unwrap $ .get (:event button) :click
                   calls $ ref 0
                   dispatch! $ fn (operation)
-                    hint-fn $ Fn schema/Op $ -> Unit
+                    fn-type $ Fn schema/Op $ -> Unit
                     match operation
                       (:states path payload)
                         do (assert= cursor path)
@@ -3427,7 +3427,7 @@
                     , &unit
                 click
                     fn ()
-                      hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                      fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                       respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                   , dispatch!
                 assert= 2 @calls
@@ -3451,7 +3451,7 @@
                   {} $ :cursor :pointer
                   {}
                 :on-click $ fn (e d!)
-                  hint-fn $ Fn respo.schema/RespoEvent
+                  fn-type $ Fn respo.schema/RespoEvent
                     Fn schema/Op $ -> Unit
                     -> Unit
                   match on-click
@@ -3495,13 +3495,13 @@
                   evaluations $ ref 0
                   calls $ ref 0
                   handler $ fn (e d!)
-                    hint-fn $ Fn respo.schema/RespoEvent
+                    fn-type $ Fn respo.schema/RespoEvent
                       Fn schema/Op $ -> Unit
                       -> Unit
                     reset! calls $ inc @calls
                     , &unit
                   dispatch! $ fn (op)
-                    hint-fn $ Fn schema/Op $ -> Unit
+                    fn-type $ Fn schema/Op $ -> Unit
                     , &unit
                 let
                     component $ comp-title |Title None $ do
@@ -3519,13 +3519,13 @@
                         .unwrap $ .get (:event tree) :click
                     click
                         fn ()
-                          hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                          fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                           respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                       , dispatch!
                     assert= 1 @calls
                     click
                         fn ()
-                          hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                          fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                           respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                       , dispatch!
                     assert= 2 @calls
@@ -3556,7 +3556,7 @@
                     reset! evaluations $ inc @evaluations
                     , false
                   dispatch! $ fn (op)
-                    hint-fn $ Fn schema/Op $ -> Unit
+                    fn-type $ Fn schema/Op $ -> Unit
                     raise |Unexpected-dispatch
                 assert= true $ nil? old-nil
                 assert= false old-false
@@ -3574,7 +3574,7 @@
                         .unwrap $ .get (:event tree) :click
                     click
                         fn ()
-                          hint-fn $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
+                          fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                           respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
                       , dispatch!
                   assert= 0 $ .len $ :style tree
@@ -3773,7 +3773,7 @@
                   button
                     {} (:class-name css/button)
                       :on-click $ fn (e d!)
-                        hint-fn $ Fn respo.schema/RespoEvent
+                        fn-type $ Fn respo.schema/RespoEvent
                           Fn schema/Op (-> Unit) (:features :io :state)
                           -> Unit
                           :features :io :js-ffi :state
@@ -3787,7 +3787,7 @@
                     {} (:class-name css/button)
                       :style $ {} (:color :red) (:border-color :red)
                       :on-click $ fn (e d!)
-                        hint-fn $ Fn respo.schema/RespoEvent
+                        fn-type $ Fn respo.schema/RespoEvent
                           Fn schema/Op (-> Unit) (:features :io :state)
                           -> Unit
                           :features :io :js-ffi :state
@@ -3800,17 +3800,17 @@
           :tests $ [] $ %{} 'TestEntry (:name |preserves-greeting-stringification)
             :code $ quote $ let
                 element $ fn (node)
-                  hint-fn $ Fn respo.schema/RenderNode $ -> respo.schema/Element
+                  fn-type $ Fn respo.schema/RenderNode $ -> respo.schema/Element
                   match node
                     (:element value) value
                     (:component _) (raise |Expected-profile-element)
                 child $ fn (parent index)
-                  hint-fn $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
+                  fn-type $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
                   .unwrap $ :node $ .unwrap
                     nth (:children parent) index
                 members $ decode-map-as ({}) (Map Number String)
                 check-user! $ fn (user expected)
-                  hint-fn $ Fn (Map Tag Dynamic) String $ -> Unit
+                  fn-type $ Fn (Map Tag Dynamic) String $ -> Unit
                   let
                       root $ element $ .unwrap
                         :tree $ comp-profile user members
@@ -4064,7 +4064,7 @@
         'add-session-message $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn add-session-message (db sid id text)
             update-session db sid $ fn (session-record)
-              hint-fn $ Fn SessionRecord $ -> SessionRecord
+              fn-type $ Fn SessionRecord $ -> SessionRecord
               struct-with session-record $ :messages $ assoc (:messages session-record) id (NotificationRecord :id id :text text)
           :examples $ []
           :schema $ quote $ Fn DatabaseRecord Number String String (-> DatabaseRecord)
@@ -4390,7 +4390,7 @@
             %{} 'TestEntry (:name |passes-checked-map-to-typed-method-consumer)
               :code $ quote $ let
                   select-extra $ fn (data)
-                    hint-fn $ Fn (Map Tag DataValue)
+                    fn-type $ Fn (Map Tag DataValue)
                       -> $ Map Tag DataValue
                     data.filter-kv $ fn (key value) (= key :extra)
                 match
@@ -4412,7 +4412,7 @@
                     append |
                     append :extra
                 each payloads $ fn (payload)
-                  hint-fn $ Fn DataValue $ -> Unit
+                  fn-type $ Fn DataValue $ -> Unit
                   let
                       base $ assert-type ({}) (Map Tag DataValue)
                       raw $ -> base (assoc :today |) (assoc :extra payload)
@@ -4848,7 +4848,7 @@
             %{} 'TestEntry (:name |preserves-message-id-decoder-errors)
               :code $ quote $ let
                   check-id! $ fn (value)
-                    hint-fn $ Fn Dynamic $ -> Unit
+                    fn-type $ Fn Dynamic $ -> Unit
                     match (try-decode-map-as value 'String)
                       (:err message)
                         assert=
@@ -5137,7 +5137,7 @@
             %{} 'TestEntry (:name |preserves-invalid-route-payload-errors)
               :code $ quote $ let
                   check-payload! $ fn (value)
-                    hint-fn $ Fn Dynamic $ -> Unit
+                    fn-type $ Fn Dynamic $ -> Unit
                     match (try-decode-map-as value HistoryRoute)
                       (:err message)
                         assert= (Result :err message)
@@ -5160,7 +5160,7 @@
             %{} 'TestEntry (:name |preserves-route-name-selection)
               :code $ quote $ let
                   check-name! $ fn (value)
-                    hint-fn $ Fn Dynamic $ -> Unit
+                    fn-type $ Fn Dynamic $ -> Unit
                     assert= (Result :err |Unknown-route)
                       decode-route-map $ {} $ :name value
                     , &unit
@@ -7397,7 +7397,7 @@
                     , :router $ {} (:name :notes)
                       :data $ {} (:year 2026) (:month 8)
                   check-user! $ fn (user)
-                    hint-fn $ Fn (Map Tag Dynamic) (-> Unit)
+                    fn-type $ Fn (Map Tag Dynamic) (-> Unit)
                     let
                         db $ assoc
                           decode-map-as schema/database $ Map Tag Dynamic
@@ -7419,7 +7419,7 @@
                   db $ decode-map-as schema/database $ Map Tag Dynamic
                   base $ decode-map-as ({}) (Map Tag Dynamic)
                   check-router! $ fn (session expected)
-                    hint-fn $ Fn (Map Tag Dynamic) Dynamic $ -> Unit
+                    fn-type $ Fn (Map Tag Dynamic) Dynamic $ -> Unit
                     let
                         twig $ twig-container db session $ []
                       assert= (Some expected) (get twig :router)
@@ -7448,7 +7448,7 @@
                   session $ decode-map-as (assoc schema/session :user-id |u1) (Map Tag Dynamic)
                   valid-session $ assoc session :router $ {} (:name :future-route)
                   check-today! $ fn (candidate expected)
-                    hint-fn $ Fn (Map Tag Dynamic) Dynamic $ -> Unit
+                    fn-type $ Fn (Map Tag Dynamic) Dynamic $ -> Unit
                     let
                         twig $ twig-container candidate valid-session $ []
                       assert= (Some expected) (get twig :today)
@@ -7462,7 +7462,7 @@
         'twig-members $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn twig-members (sessions users)
             -> sessions $ filter-map-kv $ fn (k session)
-              hint-fn $ Fn K (Map Tag S)
+              fn-type $ Fn K (Map Tag S)
                 -> $ MapEntryDecision K String
               let
                   username $ match (.get session :user-id)
@@ -7552,7 +7552,7 @@
             %{} 'TestEntry (:name |preserves-invalid-name-decoder-errors)
               :code $ quote $ let
                   check-name! $ fn (value)
-                    hint-fn $ Fn Dynamic $ -> Unit
+                    fn-type $ Fn Dynamic $ -> Unit
                     assert=
                       try (decode-map-as value 'String)
                         fn (message) message
@@ -7823,14 +7823,14 @@
         'add-note $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn add-note (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              hint-fn $ Fn schema/UserRecord $ -> schema/UserRecord
+              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               struct-with user-record $ :notes $ assoc (:notes user-record) op-id (schema/NoteRecord :id op-id :text op-data :time op-time)
           :examples $ []
           :schema $ quote $ Fn schema/DatabaseRecord String Number String Number (-> schema/DatabaseRecord)
         'edit-note $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn edit-note (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              hint-fn $ Fn schema/UserRecord $ -> schema/UserRecord
+              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               match
                 get (:notes user-record) (:id op-data)
                 (:none) user-record
@@ -7842,7 +7842,7 @@
         'remove-note $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn remove-note (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              hint-fn $ Fn schema/UserRecord $ -> schema/UserRecord
+              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               struct-with user-record $ :notes $ .dissoc (:notes user-record) op-data
           :examples $ []
           :schema $ quote $ Fn schema/DatabaseRecord String Number String Number (-> schema/DatabaseRecord)
@@ -7854,7 +7854,7 @@
         %{} 'CodeEntry (:doc |)
           :code $ quote $ defn change (db op-data sid op-id op-time)
             schema/update-session db sid $ fn (session-record)
-              hint-fn $ Fn schema/SessionRecord $ -> schema/SessionRecord
+              fn-type $ Fn schema/SessionRecord $ -> schema/SessionRecord
               struct-with session-record $ :router op-data
           :examples $ []
           :schema $ quote $ Fn schema/DatabaseRecord schema/Route Number String Number (-> schema/DatabaseRecord)
@@ -7899,7 +7899,7 @@
         'remove-message $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn remove-message (db op-data sid op-id op-time)
             schema/update-session db sid $ fn (session-record)
-              hint-fn $ Fn schema/SessionRecord $ -> schema/SessionRecord
+              fn-type $ Fn schema/SessionRecord $ -> schema/SessionRecord
               struct-with session-record $ :messages $ .dissoc (:messages session-record) op-data
           :examples $ []
           :schema $ quote $ Fn schema/DatabaseRecord String Number String Number (-> schema/DatabaseRecord)
@@ -7933,7 +7933,7 @@
         'create-working $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn create-working (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              hint-fn $ Fn schema/UserRecord $ -> schema/UserRecord
+              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               let
                   tasks $ :tasks user-record
                   task $ schema/TaskRecord :id op-id :text op-data :detail | :pending? false :created-time $ Some op-time
@@ -7944,7 +7944,7 @@
         'finish-working $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn finish-working (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              hint-fn $ Fn schema/UserRecord $ -> schema/UserRecord
+              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               let
                   tasks $ :tasks user-record
                 match
@@ -7960,7 +7960,7 @@
         'pend $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn pend (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              hint-fn $ Fn schema/UserRecord $ -> schema/UserRecord
+              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               let
                   tasks $ :tasks user-record
                   id op-data
@@ -7988,7 +7988,7 @@
         'put-back $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn put-back (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              hint-fn $ Fn schema/UserRecord $ -> schema/UserRecord
+              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               let
                   tasks $ :tasks user-record
                 match
@@ -8004,7 +8004,7 @@
         'remove-working $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn remove-working (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              hint-fn $ Fn schema/UserRecord $ -> schema/UserRecord
+              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               let
                   tasks $ :tasks user-record
                 struct-with user-record $ :tasks $ struct-with tasks
@@ -8024,7 +8024,7 @@
         'touch-working $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn touch-working (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              hint-fn $ Fn schema/UserRecord $ -> schema/UserRecord
+              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               let
                   tasks $ :tasks user-record
                   id op-data
@@ -8040,7 +8040,7 @@
         'update-working $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn update-working (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              hint-fn $ Fn schema/UserRecord $ -> schema/UserRecord
+              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               let
                   tasks $ :tasks user-record
                   id $ :id op-data
@@ -8074,7 +8074,7 @@
                   existing $ find
                     -> (:users db) (.distinct-values) (.to-list)
                     fn (user-record)
-                      hint-fn $ Fn schema/UserRecord $ -> Bool
+                      fn-type $ Fn schema/UserRecord $ -> Bool
                       = username $ :name user-record
                 match existing
                   (:none)
@@ -8086,7 +8086,7 @@
                           = digest $ md5 password
                         (:none) false
                       schema/update-session db sid $ fn (session-record)
-                        hint-fn $ Fn schema/SessionRecord $ -> schema/SessionRecord
+                        fn-type $ Fn schema/SessionRecord $ -> schema/SessionRecord
                         struct-with session-record $ :user-id $ Some (:id user-record)
                       schema/add-session-message db sid op-id $ str "|Wrong password for " username
               , db
@@ -8095,7 +8095,7 @@
         'log-out $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn log-out (db sid op-id op-time)
             schema/update-session db sid $ fn (session-record)
-              hint-fn $ Fn schema/SessionRecord $ -> schema/SessionRecord
+              fn-type $ Fn schema/SessionRecord $ -> schema/SessionRecord
               struct-with session-record $ :user-id None
           :examples $ []
           :schema $ quote $ Fn schema/DatabaseRecord Number String Number (-> schema/DatabaseRecord)
@@ -8115,7 +8115,7 @@
                   existing $ find
                     -> (:users db) (.distinct-values) (.to-list)
                     fn (user-record)
-                      hint-fn $ Fn schema/UserRecord $ -> Bool
+                      fn-type $ Fn schema/UserRecord $ -> Bool
                       = username $ :name user-record
                 match existing
                   (:some _)
@@ -8130,7 +8130,7 @@
                         with-user $ struct-with db $ :users
                           assoc (:users db) op-id user-record
                       schema/update-session with-user sid $ fn (session-record)
-                        hint-fn $ Fn schema/SessionRecord $ -> schema/SessionRecord
+                        fn-type $ Fn schema/SessionRecord $ -> schema/SessionRecord
                         struct-with session-record $ :user-id $ Some op-id
               , db
           :examples $ []
