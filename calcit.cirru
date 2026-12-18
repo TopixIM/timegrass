@@ -1489,7 +1489,6 @@
                   (:ok task) task
                   (:err message) (raise message)
               group-by $ fn (task)
-                fn-type $ Fn schema/FinishedTaskView $ -> String
                 format-timestamp (:finished-time task) |YYYY-MM-DD
           :examples $ []
           :schema $ quote $ Fn
@@ -1530,7 +1529,6 @@
         'sort-finished-tasks $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn sort-finished-tasks (tasks)
             &list:sort-by tasks $ fn (task)
-              fn-type $ Fn schema/FinishedTaskView $ -> Number
               negate $ :finished-time task
           :examples $ []
           :schema $ quote $ Fn (List schema/FinishedTaskView)
@@ -1991,9 +1989,6 @@
         'on-submit $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn on-submit (username password signup?)
             fn (_event dispatch!)
-              fn-type $ Fn respo.schema/RespoEvent
-                Fn schema/Op $ -> Unit
-                -> Unit
               dispatch! $ if signup?
                 schema/Op :user/sign-up $ [] username password
                 schema/Op :user/log-in $ [] username password
@@ -2747,9 +2742,6 @@
                         Fn schema/Op $ -> Unit
                         -> Unit
                     comp-global-keydown $ fn (e d!)
-                      fn-type $ Fn respo.schema/RespoEvent
-                        Fn schema/Op $ -> Unit
-                        -> Unit
                       when
                         and
                           .unwrap-or
@@ -2792,9 +2784,6 @@
                       comp-title |Later
                         assert-type None $ Option respo.schema/Component
                         Some $ fn (e d!)
-                          fn-type $ Fn respo.schema/RespoEvent
-                            Fn schema/Op $ -> Unit
-                            -> Unit
                           d! $ schema/Op :states cursor $ assoc state :show-later?
                             not $ match (get state :show-later?)
                               (:some v)
@@ -4064,7 +4053,6 @@
         'add-session-message $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn add-session-message (db sid id text)
             update-session db sid $ fn (session-record)
-              fn-type $ Fn SessionRecord $ -> SessionRecord
               struct-with session-record $ :messages $ assoc (:messages session-record) id (NotificationRecord :id id :text text)
           :examples $ []
           :schema $ quote $ Fn DatabaseRecord Number String String (-> DatabaseRecord)
@@ -7823,14 +7811,12 @@
         'add-note $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn add-note (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               struct-with user-record $ :notes $ assoc (:notes user-record) op-id (schema/NoteRecord :id op-id :text op-data :time op-time)
           :examples $ []
           :schema $ quote $ Fn schema/DatabaseRecord String Number String Number (-> schema/DatabaseRecord)
         'edit-note $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn edit-note (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               match
                 get (:notes user-record) (:id op-data)
                 (:none) user-record
@@ -7842,7 +7828,6 @@
         'remove-note $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn remove-note (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               struct-with user-record $ :notes $ .dissoc (:notes user-record) op-data
           :examples $ []
           :schema $ quote $ Fn schema/DatabaseRecord String Number String Number (-> schema/DatabaseRecord)
@@ -7854,7 +7839,6 @@
         %{} 'CodeEntry (:doc |)
           :code $ quote $ defn change (db op-data sid op-id op-time)
             schema/update-session db sid $ fn (session-record)
-              fn-type $ Fn schema/SessionRecord $ -> schema/SessionRecord
               struct-with session-record $ :router op-data
           :examples $ []
           :schema $ quote $ Fn schema/DatabaseRecord schema/Route Number String Number (-> schema/DatabaseRecord)
@@ -7899,7 +7883,6 @@
         'remove-message $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn remove-message (db op-data sid op-id op-time)
             schema/update-session db sid $ fn (session-record)
-              fn-type $ Fn schema/SessionRecord $ -> schema/SessionRecord
               struct-with session-record $ :messages $ .dissoc (:messages session-record) op-data
           :examples $ []
           :schema $ quote $ Fn schema/DatabaseRecord String Number String Number (-> schema/DatabaseRecord)
@@ -7933,7 +7916,6 @@
         'create-working $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn create-working (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               let
                   tasks $ :tasks user-record
                   task $ schema/TaskRecord :id op-id :text op-data :detail | :pending? false :created-time $ Some op-time
@@ -7944,7 +7926,6 @@
         'finish-working $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn finish-working (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               let
                   tasks $ :tasks user-record
                 match
@@ -7960,7 +7941,6 @@
         'pend $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn pend (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               let
                   tasks $ :tasks user-record
                   id op-data
@@ -7988,7 +7968,6 @@
         'put-back $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn put-back (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               let
                   tasks $ :tasks user-record
                 match
@@ -8004,7 +7983,6 @@
         'remove-working $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn remove-working (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               let
                   tasks $ :tasks user-record
                 struct-with user-record $ :tasks $ struct-with tasks
@@ -8024,7 +8002,6 @@
         'touch-working $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn touch-working (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               let
                   tasks $ :tasks user-record
                   id op-data
@@ -8040,7 +8017,6 @@
         'update-working $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn update-working (db op-data sid op-id op-time)
             schema/update-user db sid $ fn (user-record)
-              fn-type $ Fn schema/UserRecord $ -> schema/UserRecord
               let
                   tasks $ :tasks user-record
                   id $ :id op-data
@@ -8074,7 +8050,6 @@
                   existing $ find
                     -> (:users db) (.distinct-values) (.to-list)
                     fn (user-record)
-                      fn-type $ Fn schema/UserRecord $ -> Bool
                       = username $ :name user-record
                 match existing
                   (:none)
@@ -8086,7 +8061,6 @@
                           = digest $ md5 password
                         (:none) false
                       schema/update-session db sid $ fn (session-record)
-                        fn-type $ Fn schema/SessionRecord $ -> schema/SessionRecord
                         struct-with session-record $ :user-id $ Some (:id user-record)
                       schema/add-session-message db sid op-id $ str "|Wrong password for " username
               , db
@@ -8095,7 +8069,6 @@
         'log-out $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn log-out (db sid op-id op-time)
             schema/update-session db sid $ fn (session-record)
-              fn-type $ Fn schema/SessionRecord $ -> schema/SessionRecord
               struct-with session-record $ :user-id None
           :examples $ []
           :schema $ quote $ Fn schema/DatabaseRecord Number String Number (-> schema/DatabaseRecord)
@@ -8115,7 +8088,6 @@
                   existing $ find
                     -> (:users db) (.distinct-values) (.to-list)
                     fn (user-record)
-                      fn-type $ Fn schema/UserRecord $ -> Bool
                       = username $ :name user-record
                 match existing
                   (:some _)
@@ -8130,7 +8102,6 @@
                         with-user $ struct-with db $ :users
                           assoc (:users db) op-id user-record
                       schema/update-session with-user sid $ fn (session-record)
-                        fn-type $ Fn schema/SessionRecord $ -> schema/SessionRecord
                         struct-with session-record $ :user-id $ Some op-id
               , db
           :examples $ []
