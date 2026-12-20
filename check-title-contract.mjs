@@ -205,7 +205,20 @@ try {
   const keydownHandler = keydownNode.fields[0].event.get(core.turn_tag('keydown'));
   assert.equal(keydownHandler, forwardedHandler, 'preserve the original typed callback');
   assert.throws(() => keydownHandler(clickEvent, () => {}), error => error === forwardedError);
-  const globals = ['window', 'localStorage', 'document'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  const globals = ['window', 'localStorage', 'document', 'Event'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  const NativeEvent = globalThis.Event;
+  class SyntheticDomEvent extends NativeEvent {
+    constructor(type, init) {
+      super(type, init);
+      this.key = '';
+      this.code = '';
+      this.keyCode = 0;
+      this.ctrlKey = false;
+      this.metaKey = false;
+      this.altKey = false;
+      this.shiftKey = false;
+    }
+  }
   const values = new Map();
   const writes = [];
   const timeline = [];
@@ -229,6 +242,7 @@ try {
   };
   try {
     // Never write test credentials into a real browser storage object.
+    Object.defineProperty(globalThis, 'Event', { configurable: true, writable: true, value: SyntheticDomEvent });
     Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage: storage } });
     Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
     const isolatedRoot = {};

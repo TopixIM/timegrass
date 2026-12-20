@@ -110,7 +110,30 @@ try {
   const { comp_note } = notes;
 
   dayjs.extend(weekOfYear);
-  navigation.expose_dayjs_checks_$x_();
+  const eventDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'Event');
+  const NativeEvent = globalThis.Event;
+  class SyntheticDomEvent extends NativeEvent {
+    constructor(type, init) {
+      super(type, init);
+      this.key = '';
+      this.code = '';
+      this.keyCode = 0;
+      this.ctrlKey = false;
+      this.metaKey = false;
+      this.altKey = false;
+      this.shiftKey = false;
+    }
+  }
+  Object.defineProperty(globalThis, 'Event', { configurable: true, writable: true, value: SyntheticDomEvent });
+  try {
+    navigation.expose_dayjs_checks_$x_();
+  } finally {
+    if (eventDescriptor) {
+      Object.defineProperty(globalThis, 'Event', eventDescriptor);
+    } else {
+      delete globalThis.Event;
+    }
+  }
   console.log('Attached StateKey, state/menu and typed history boundary tests passed.');
 
   const tags = init_tags(['cursor', 'data', 'finished-time', 'time', 'text', 'id', 'start', 'end', 'weekday', 'week']);
