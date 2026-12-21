@@ -56,12 +56,12 @@ jobs:
         calcit calcit.cirru fix --workflow strict --verify --format json | jq -e '.data.workflow.status == "passed" and (.diagnostics | length == 0)'
         calcit calcit.cirru edit format
         git diff --exit-code -- calcit.cirru
-        calcit calcit.cirru --check-only
+        calcit calcit.cirru --check-only --all-defs --include-tests
         calcit calcit.cirru test --tag :client --require-match
-        calcit calcit.cirru --entry server --check-only
+        calcit calcit.cirru --entry server --check-only --all-defs --include-tests
         calcit calcit.cirru --entry server test --exclude-tag :js --exclude-tag :wasi-server --require-match
-        calcit calcit.cirru --entry wasi-server --check-only
-        calcit calcit.cirru --entry wasi-host --check-only
+        calcit calcit.cirru --entry wasi-server --check-only --all-defs --include-tests
+        calcit calcit.cirru --entry wasi-host --check-only --all-defs --include-tests
         calcit calcit.cirru --entry wasi-server test app.wasi-model --require-match
         calcit calcit.cirru --entry wasi-server test app.wasi-server --require-match
         calcit calcit.cirru --entry wasi-server analyze weak-types --only dynamic-method --summary-only --format json | jq -e '.data.summary.findings == 0'
