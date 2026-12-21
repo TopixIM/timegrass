@@ -8,8 +8,8 @@
   },
   "main": "index.js",
   "scripts": {
-    "check-client": "calcit calcit.cirru --check-only && calcit calcit.cirru test --tag :client --require-match",
-    "check-server": "calcit calcit.cirru --entry server --check-only && calcit calcit.cirru --entry server test --exclude-tag :js --exclude-tag :wasi-server --require-match",
+    "check-client": "calcit calcit.cirru --check-only --all-defs --include-tests && calcit calcit.cirru test --tag :client --require-match",
+    "check-server": "calcit calcit.cirru --entry server --check-only --all-defs --include-tests && calcit calcit.cirru --entry server test --exclude-tag :js --exclude-tag :wasi-server --require-match",
     "check-sync": "yarn check-client && yarn check-server && calcit calcit.cirru analyze weak-types --only deprecated-call",
     "check-dayjs-adapter": "node check-dayjs-adapter.mjs",
     "check-title-contract": "node check-title-contract.mjs",
@@ -29,7 +29,7 @@
   "author": "jiyinyiyong",
   "license": "MIT",
   "dependencies": {
-    "@calcit/procs": "0.72.0",
+    "@calcit/procs": "0.74.3",
     "dayjs": "^1.11.23",
     "nanoid": "^6.0.1"
   },
