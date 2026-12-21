@@ -1871,6 +1871,11 @@
                     fn-type $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
                     .unwrap $ :node $ .unwrap
                       nth (:children parent) index
+                  mk-nil-value $ fn ()
+                    fn-type $ Fn
+                      -> $ JsNullish respo.schema/AttrValue
+                      :features :js-ffi
+                    , nil
                   root $ element $ .unwrap
                     :tree $ comp-login $ assoc
                       assoc
@@ -1904,14 +1909,14 @@
                       assert= 1 @calls
                 check-input! username
                   (fn () (fn-type (Fn (-> respo.schema/RespoEvent) (:features :js-ffi))) (respo.util.format/event->edn (js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent)))
-                  , :username $ str nil
+                  , :username $ str $ mk-nil-value
                 check-input! username
                   &struct:assoc
                       fn ()
                         fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                         respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
-                    , :value nil
-                  , :username $ str nil
+                    , :value $ mk-nil-value
+                  , :username $ str $ mk-nil-value
                 check-input! username
                   &struct:assoc
                       fn ()
@@ -1942,14 +1947,14 @@
                   , :username $ str |changed
                 check-input! password
                   (fn () (fn-type (Fn (-> respo.schema/RespoEvent) (:features :js-ffi))) (respo.util.format/event->edn (js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent)))
-                  , :password $ str nil
+                  , :password $ str $ mk-nil-value
                 check-input! password
                   &struct:assoc
                       fn ()
                         fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                         respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
-                    , :value nil
-                  , :password $ str nil
+                    , :value $ mk-nil-value
+                  , :password $ str $ mk-nil-value
                 check-input! password
                   &struct:assoc
                       fn ()
@@ -2393,22 +2398,28 @@
                   base $ decode-map-as
                     {} (:id |note) (:time 1735689600000)
                     Map Tag Dynamic
-                  timestamp-error $ match (decode-timestamp nil)
+                  mk-nil $ fn ()
+                    fn-type $ Fn (-> Dynamic) (:features :js-ffi)
+                    , nil
+                  timestamp-error $ match
+                    decode-timestamp $ mk-nil
                     (:err message) message
                     (:ok _) (raise |Expected-timestamp-error)
                   text-error $ match
-                    try-js $ decode-map-as nil 'String
+                    try-js $ decode-map-as (mk-nil) 'String
                     (:ok __try_ok) __try_ok
                     (:err message) message
                 assert= "|respo-alerts expected text at :initial, got: :bool" $ match
                   try-js $ do
-                    comp-note states $ assoc (assoc base :time nil) :text false
+                    comp-note states $ assoc
+                      assoc base :time $ mk-nil
+                      , :text false
                     raise |Expected-prompt-error
                   (:ok __try_ok) __try_ok
                   (:err message) message
                 assert= timestamp-error $ match
                   try-js $ do
-                    comp-note states $ assoc base :time nil
+                    comp-note states $ assoc base :time $ mk-nil
                     raise |Expected-timestamp-error
                   (:ok __try_ok) __try_ok
                   (:err message) message
@@ -2418,7 +2429,7 @@
                   (:err message) message
                 assert= text-error $ match
                   try-js $ do
-                    comp-note states $ assoc base :text nil
+                    comp-note states $ assoc base :text $ mk-nil
                     raise |Expected-text-error
                   (:ok __try_ok) __try_ok
                   (:err message) message
@@ -2980,6 +2991,16 @@
                   mk-event $ fn ()
                     fn-type $ Fn (-> respo.schema/RespoEvent) (:features :js-ffi)
                     respo.util.format/event->edn $ js-cast (calcit.js/new js/Event |click) 'respo.dom/DomEvent
+                  mk-nil-bool $ fn ()
+                    fn-type $ Fn
+                      -> $ JsNullish Bool
+                      :features :js-ffi
+                    , nil
+                  mk-nil-str $ fn ()
+                    fn-type $ Fn
+                      -> $ JsNullish String
+                      :features :js-ffi
+                    , nil
                   root $ element $ .unwrap
                     :tree $ comp-overview
                       assoc
@@ -3014,7 +3035,7 @@
                   , 0
                 check-event!
                   &struct:assoc
-                    &struct:assoc (mk-event) :meta? nil
+                    &struct:assoc (mk-event) :meta? $ mk-nil-bool
                     , :key |i
                   , 0
                 check-event!
@@ -3028,7 +3049,7 @@
                 check-event!
                   &struct:assoc
                     &struct:assoc (mk-event) :meta? true
-                    , :key nil
+                    , :key $ mk-nil-str
                   , 0
                 check-event!
                   &struct:assoc
@@ -3538,16 +3559,21 @@
             %{} 'TestEntry (:name |legacy-empty-handler-values)
               :code $ quote $ let
                   evaluations $ ref 0
+                  mk-nil $ fn ()
+                    fn-type $ Fn
+                      -> $ JsNullish Unit
+                      :features :js-ffi
+                    , nil
                   old-nil $ do
                     reset! evaluations $ inc @evaluations
-                    , nil
+                    mk-nil
                   old-false $ do
                     reset! evaluations $ inc @evaluations
                     , false
                   dispatch! $ fn (op)
                     fn-type $ Fn schema/Op $ -> Unit
                     raise |Unexpected-dispatch
-                assert= true $ nil? old-nil
+                assert= true $ js-nullish? old-nil
                 assert= false old-false
                 assert= false $ fn? old-nil
                 assert= false $ fn? old-false
@@ -3797,6 +3823,9 @@
                   fn-type $ Fn respo.schema/Element Number $ -> respo.schema/RenderNode
                   .unwrap $ :node $ .unwrap
                     nth (:children parent) index
+                mk-nil $ fn ()
+                  fn-type $ Fn (-> Dynamic) (:features :js-ffi)
+                  , nil
                 members $ decode-map-as ({}) (Map Number String)
                 check-user! $ fn (user expected)
                   fn-type $ Fn (Map Tag Dynamic) String $ -> Unit
@@ -3812,7 +3841,7 @@
                   , &unit
               check-user! ({}) "|Hello! "
               check-user!
-                {} $ :name nil
+                {} $ :name $ mk-nil
                 , "|Hello! "
               check-user!
                 {} $ :name false
