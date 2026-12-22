@@ -7518,6 +7518,7 @@
           :schema $ quote $ Fn (Map Tag D) S (List R)
             -> $ Map Tag Dynamic
             :generics D S R
+            :features :io
             :open :decode
           :tests $ []
             %{} 'TestEntry (:name |defaults-missing-session)
