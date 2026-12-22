@@ -527,7 +527,9 @@
                                 raise "|decode-map-as failed at $.session.router: missing required Map"
                         match (calcit.core/get store :router)
                           (:some value)
-                            if (map? value) (decode-map-as value 'Map) (read-session-router)
+                            match (try-decode-map-as value 'Map)
+                              (:ok m) m
+                              (:err _) (read-session-router)
                           (:none) (read-session-router)
                       logged-in? $ match (calcit.core/get store :logged-in?)
                         (:some value) (decode-map-as value 'Bool)
@@ -3971,6 +3973,14 @@
           :doc "|Typed browser-to-server synchronization and business envelope."
           :code $ quote $ defenum ClientMessage (:sync/active Number) (:sync/heartbeat Number) (:sync/idle Number) (:sync/resume Number) (:sync/ack Number) (:dispatch app.schema/Op)
           :schema $ quote EnumDef
+        'ClientStoreView $ %{} 'CodeEntry
+          :code $ quote $ defstruct ClientStoreView
+            :fields $ Map Tag app.schema/DataValue
+            :impls edn-diff/ToTwigVal
+          :schema $ quote StructDef
+        'ClientStoreView-ToTwigVal $ %{} 'CodeEntry
+          :code $ quote $ defimpl ClientStoreView edn-diff/ToTwigVal (.to-twig-val client-store-view->twig-val)
+          :schema $ quote Impl
         'DataValue $ %{} 'CodeEntry
           :code $ quote $ defunion DataValue Bool Number String Tag (Option app.schema/DataValue) (List app.schema/DataValue) (Map app.schema/DataValue app.schema/DataValue)
           :schema $ quote UnionDef
@@ -3983,8 +3993,11 @@
           :code $ quote $ defstruct FinishedTaskView (:id String) (:text String) (:finished-time Number)
           :schema $ quote StructDef
         'HistoryRoute $ %{} 'CodeEntry
-          :code $ quote $ defstruct HistoryRoute (:year Number) (:week Number) (:start String) (:end String)
+          :code $ quote $ defstruct HistoryRoute (:year Number) (:week Number) (:start String) (:end String) (:impls edn-diff/ToTwigVal)
           :schema $ quote StructDef
+        'HistoryRoute-ToTwigVal $ %{} 'CodeEntry
+          :code $ quote $ defimpl HistoryRoute edn-diff/ToTwigVal (.to-twig-val history-route->twig-val)
+          :schema $ quote Impl
         'HistoryRouteView $ %{} 'CodeEntry
           :doc "|历史页面的必需年份/周序视图；只校验 UI 使用的 year/week，不把服务端的 start/end 要求带入页面。"
           :code $ quote $ defstruct HistoryRouteView (:year Number) (:week Number)
@@ -4006,13 +4019,23 @@
         'NoteRecord $ %{} 'CodeEntry
           :code $ quote $ defstruct NoteRecord (:id String) (:text String) (:time Number)
             :updated-time $ Option Number
+            :impls edn-diff/ToTwigVal
           :schema $ quote StructDef
+        'NoteRecord-ToTwigVal $ %{} 'CodeEntry
+          :code $ quote $ defimpl NoteRecord edn-diff/ToTwigVal (.to-twig-val note-record->twig-val)
+          :schema $ quote Impl
         'NotesRoute $ %{} 'CodeEntry
-          :code $ quote $ defstruct NotesRoute (:year Number) (:month Number)
+          :code $ quote $ defstruct NotesRoute (:year Number) (:month Number) (:impls edn-diff/ToTwigVal)
           :schema $ quote StructDef
+        'NotesRoute-ToTwigVal $ %{} 'CodeEntry
+          :code $ quote $ defimpl NotesRoute edn-diff/ToTwigVal (.to-twig-val notes-route->twig-val)
+          :schema $ quote Impl
         'NotificationRecord $ %{} 'CodeEntry
-          :code $ quote $ defstruct NotificationRecord (:id String) (:text String)
+          :code $ quote $ defstruct NotificationRecord (:id String) (:text String) (:impls edn-diff/ToTwigVal)
           :schema $ quote StructDef
+        'NotificationRecord-ToTwigVal $ %{} 'CodeEntry
+          :code $ quote $ defimpl NotificationRecord edn-diff/ToTwigVal (.to-twig-val notification-record->twig-val)
+          :schema $ quote Impl
         'Op $ %{} 'CodeEntry
           :code $ quote $ defenum Op (:today String) (:session/connect) (:session/disconnect) (:session/remove-message String)
             :user/log-in $ List String
@@ -4040,8 +4063,11 @@
             defenum RawEnvelope (:generics A B C) (:effect/pong) (:today A) (:note/add A) (:note/edit A) (:note/remove A) (:router/change A) (:session/remove-message A) (:sync/ack A) (:sync/active A) (:task/create-working A) (:task/finish-working A) (:task/pend A) (:task/put-back A) (:task/remove-working A) (:task/touch-working A) (:task/update-working A) (:user/log-in A) (:user/sign-up A) (:replace A) (:snapshot A B) (:states A B) (:patch A B C)
           :schema $ quote EnumDef
         'Route $ %{} 'CodeEntry
-          :code $ quote $ defenum Route (:home) (:profile) (:history app.schema/HistoryRoute) (:notes app.schema/NotesRoute)
+          :code $ quote $ defenum Route (:home) (:profile) (:history app.schema/HistoryRoute) (:notes app.schema/NotesRoute) (:impls edn-diff/ToTwigVal)
           :schema $ quote EnumDef
+        'Route-ToTwigVal $ %{} 'CodeEntry
+          :code $ quote $ defimpl Route edn-diff/ToTwigVal (.to-twig-val route->twig-val)
+          :schema $ quote Impl
         'ServerMessage $ %{} 'CodeEntry
           :doc "|Typed server snapshot, patch, and heartbeat envelope."
           :code $ quote $ defenum ServerMessage
@@ -4055,7 +4081,11 @@
             :nickname $ Option String
             :router app.schema/Route
             :messages $ Map String app.schema/NotificationRecord
+            :impls edn-diff/ToTwigVal
           :schema $ quote StructDef
+        'SessionRecord-ToTwigVal $ %{} 'CodeEntry
+          :code $ quote $ defimpl SessionRecord edn-diff/ToTwigVal (.to-twig-val session-record->twig-val)
+          :schema $ quote Impl
         'StateKey $ %{} 'CodeEntry
           :code $ quote $ defunion StateKey Tag String Number
           :schema $ quote UnionDef
@@ -4068,7 +4098,11 @@
             :touched-time $ Option Number
             :finished-time $ Option Number
             :archived-time $ Option Number
+            :impls edn-diff/ToTwigVal
           :schema $ quote StructDef
+        'TaskRecord-ToTwigVal $ %{} 'CodeEntry
+          :code $ quote $ defimpl TaskRecord edn-diff/ToTwigVal (.to-twig-val task-record->twig-val)
+          :schema $ quote Impl
         'UserRecord $ %{} 'CodeEntry
           :code $ quote $ defstruct UserRecord (:id String) (:name String)
             :nickname $ Option String
@@ -4076,7 +4110,11 @@
             :password $ Option String
             :tasks app.schema/UserTasks
             :notes $ Map String app.schema/NoteRecord
+            :impls edn-diff/ToTwigVal
           :schema $ quote StructDef
+        'UserRecord-ToTwigVal $ %{} 'CodeEntry
+          :code $ quote $ defimpl UserRecord edn-diff/ToTwigVal (.to-twig-val user-record->twig-val)
+          :schema $ quote Impl
         'UserTasks $ %{} 'CodeEntry
           :code $ quote $ defstruct UserTasks
             :working $ Map String app.schema/TaskRecord
@@ -4088,12 +4126,27 @@
             update-session db sid $ fn (session-record)
               struct-with session-record $ :messages $ assoc (:messages session-record) id (NotificationRecord :id id :text text)
           :schema $ quote $ Fn DatabaseRecord Number String String (-> DatabaseRecord)
+        'append-opt-num-twig $ %{} 'CodeEntry
+          :code $ quote $ defn append-opt-num-twig (entries k opt)
+            match opt
+              (:none) entries
+              (:some n)
+                append entries $ edn-diff/twig-field k $ edn-diff/num->twig-val n
+          :schema $ quote $ Fn (List edn-diff/TwigEntry) Tag (Option Number)
+            -> $ List edn-diff/TwigEntry
+        'append-opt-str-twig $ %{} 'CodeEntry
+          :code $ quote $ defn append-opt-str-twig (entries k opt)
+            match opt
+              (:none) entries
+              (:some s)
+                append entries $ edn-diff/twig-field k $ edn-diff/str->twig-val s
+          :schema $ quote $ Fn (List edn-diff/TwigEntry) Tag (Option String)
+            -> $ List edn-diff/TwigEntry
         'assert-map! $ %{} 'CodeEntry
           :code $ quote $ defn assert-map! (value)
-            when
-              not $ map? value
-              raise "|decode-map-as failed at $: expected map"
-            , &unit
+            let
+                _checked $ decode-map-as value 'Map
+              , &unit
           :schema $ quote $ Fn T (-> Unit) (:generics T) (:open :decode)
         'assoc-legacy-optional $ %{} 'CodeEntry
           :code $ quote $ defn assoc-legacy-optional (data key field)
@@ -4130,6 +4183,69 @@
                 wire-pair-list :dispatch $ op-to-wire op
           :schema $ quote $ Fn ClientMessage
             -> $ List DataValue
+        'client-store-view->twig-val $ %{} 'CodeEntry
+          :code $ quote $ defn client-store-view->twig-val (view)
+            data-map->twig-val $ :fields view
+          :schema $ quote $ Fn ClientStoreView (-> edn-diff/TwigVal)
+        'data-map->twig-val $ %{} 'CodeEntry
+          :code $ quote $ defn data-map->twig-val (m)
+            let
+                init $ assert-type ([]) (List edn-diff/TwigEntry)
+              edn-diff/TwigVal :map $ foldl (map-entries m) init $ fn (acc pair)
+                append acc $ edn-diff/twig-field (:key pair)
+                  data-value->twig-val $ :value pair
+          :schema $ quote $ Fn (Map Tag DataValue) (-> edn-diff/TwigVal)
+        'data-value->twig-key $ %{} 'CodeEntry
+          :code $ quote $ defn data-value->twig-key (k)
+            match k
+              (Tag t)
+                Result :ok $ edn-diff/tag->twig-key t
+              (String s)
+                Result :ok $ edn-diff/str->twig-key s
+              (Number n)
+                Result :ok $ edn-diff/num->twig-key n
+              _ $ Result :err "|Expected Tag, String, or Number key in DataValue map"
+          :schema $ quote $ Fn DataValue
+            -> $ Result edn-diff/TwigKey String
+        'data-value->twig-key-total $ %{} 'CodeEntry
+          :code $ quote $ defn data-value->twig-key-total (k)
+            match k
+              (Tag t) (edn-diff/tag->twig-key t)
+              (String s) (edn-diff/str->twig-key s)
+              (Number n) (edn-diff/num->twig-key n)
+              (Bool b)
+                edn-diff/str->twig-key $ if b |true |false
+              (Option opt)
+                match opt
+                  (:none) (edn-diff/str->twig-key |nil)
+                  (:some inner) (data-value->twig-key-total inner)
+              (List _)
+                edn-diff/str->twig-key $ format-cirru-edn k
+              (Map _)
+                edn-diff/str->twig-key $ format-cirru-edn k
+          :schema $ quote $ Fn DataValue (-> edn-diff/TwigKey)
+        'data-value->twig-val $ %{} 'CodeEntry
+          :code $ quote $ defn data-value->twig-val (v)
+            match v
+              (Bool b) (edn-diff/bool->twig-val b)
+              (Number n) (edn-diff/num->twig-val n)
+              (String s) (edn-diff/str->twig-val s)
+              (Tag t) (edn-diff/tag->twig-val t)
+              (Option opt)
+                match opt
+                  (:none) (edn-diff/TwigVal :nil)
+                  (:some inner) (data-value->twig-val inner)
+              (List xs)
+                edn-diff/TwigVal :list $ map xs data-value->twig-val
+              (Map m)
+                let
+                    init $ assert-type ([]) (List edn-diff/TwigEntry)
+                  edn-diff/TwigVal :map $ foldl (map-entries m) init $ fn (acc pair)
+                    let
+                        tk $ edn-diff/unique-twig-key acc $ data-value->twig-key-total (:key pair)
+                        tv $ data-value->twig-val $ :value pair
+                      append acc $ edn-diff/TwigEntry :key tk :val tv
+          :schema $ quote $ Fn DataValue (-> edn-diff/TwigVal)
         'database $ %{} 'CodeEntry
           :code $ quote $ def database
             {}
@@ -4161,25 +4277,35 @@
                   , data
               match message
                 (:sync/active revision)
-                  if (number? revision)
-                    Result :ok $ ClientMessage :sync/active revision
-                    invalid-message $ str "|Expected numeric active revision, got: " revision
+                  match (try-decode-map-as revision 'Number)
+                    (:ok rev)
+                      Result :ok $ ClientMessage :sync/active rev
+                    (:err _)
+                      invalid-message $ str "|Expected numeric active revision, got: " revision
                 (:sync/heartbeat revision)
-                  if (number? revision)
-                    Result :ok $ ClientMessage :sync/heartbeat revision
-                    invalid-message $ str "|Expected numeric heartbeat revision, got: " revision
+                  match (try-decode-map-as revision 'Number)
+                    (:ok rev)
+                      Result :ok $ ClientMessage :sync/heartbeat rev
+                    (:err _)
+                      invalid-message $ str "|Expected numeric heartbeat revision, got: " revision
                 (:sync/idle revision)
-                  if (number? revision)
-                    Result :ok $ ClientMessage :sync/idle revision
-                    invalid-message $ str "|Expected numeric idle revision, got: " revision
+                  match (try-decode-map-as revision 'Number)
+                    (:ok rev)
+                      Result :ok $ ClientMessage :sync/idle rev
+                    (:err _)
+                      invalid-message $ str "|Expected numeric idle revision, got: " revision
                 (:sync/resume revision)
-                  if (number? revision)
-                    Result :ok $ ClientMessage :sync/resume revision
-                    invalid-message $ str "|Expected numeric resume revision, got: " revision
+                  match (try-decode-map-as revision 'Number)
+                    (:ok rev)
+                      Result :ok $ ClientMessage :sync/resume rev
+                    (:err _)
+                      invalid-message $ str "|Expected numeric resume revision, got: " revision
                 (:sync/ack revision)
-                  if (number? revision)
-                    Result :ok $ ClientMessage :sync/ack revision
-                    invalid-message $ str "|Expected numeric acknowledgement revision, got: " revision
+                  match (try-decode-map-as revision 'Number)
+                    (:ok rev)
+                      Result :ok $ ClientMessage :sync/ack rev
+                    (:err _)
+                      invalid-message $ str "|Expected numeric acknowledgement revision, got: " revision
                 (:dispatch op)
                   match (decode-operation op)
                     (:ok typed-op)
@@ -4559,11 +4685,12 @@
                   Result :ok $ Op :session/disconnect
                 (:session/remove-message value)
                   let
-                      decoded-id $ if (map? value)
-                        match (calcit.core/get value :id)
-                          (:some value) (try-decode-map-as value 'String)
-                          (:none) (try-decode-map-as None 'String)
-                        try-decode-map-as value 'String
+                      decoded-id $ match (try-decode-map-as value 'Map)
+                        (:ok value-map)
+                          match (calcit.core/get value-map :id)
+                            (:some id-val) (try-decode-map-as id-val 'String)
+                            (:none) (try-decode-map-as None 'String)
+                        (:err _) (try-decode-map-as value 'String)
                     match decoded-id
                       (:ok message-id)
                         Result :ok $ Op :session/remove-message message-id
@@ -5280,38 +5407,47 @@
               :tags $ #{} :client :option-condition-contract :server
         'decode-server-message $ %{} 'CodeEntry
           :code $ quote $ defn decode-server-message (data)
-            if
-              and (enum? data)
+            if (enum? data)
+              if
                 = (enum-definition data) (Some EdnValue)
-              decode-server-message-edn $ decode-map-as data 'EdnValue
-              let
-                  message $ if (enum? data)
-                    &enum:assoc data 0 $ normalize-enum-head $ &enum:nth data 0
-                    , data
-                match message
-                  (:snapshot revision store)
-                    if
-                      and (number? revision) (map? store)
-                      match
-                        try-decode-map-as store $ Map Tag app.schema/DataValue
-                        (:ok decoded-store)
-                          Result :ok $ ServerMessage :snapshot revision decoded-store
-                        (:err reason)
-                          invalid-message $ str "|Invalid snapshot envelope: " reason
-                      invalid-message $ str "|Invalid snapshot envelope: " message
-                  (:patch base-revision revision changes)
-                    if
-                      and (number? base-revision) (number? revision)
-                      match
-                        try-decode-map-as changes $ List recollect.edn-diff/TwigChange
-                        (:ok decoded-list)
-                          Result :ok $ ServerMessage :patch base-revision revision decoded-list
-                        (:err reason)
-                          invalid-message $ str "|Invalid patch envelope: " reason
-                      invalid-message $ str "|Invalid patch envelope: " message
-                  (:effect/pong)
-                    Result :ok $ ServerMessage :effect/pong
-                  _ $ invalid-message $ str "|Unknown server message: " message
+                decode-server-message-edn $ decode-map-as data 'EdnValue
+                let
+                    message $ &enum:assoc data 0 $ normalize-enum-head (&enum:nth data 0)
+                  match message
+                    (:snapshot revision store)
+                      match (try-decode-map-as revision 'Number)
+                        (:ok rev)
+                          match (try-decode-map-as store 'Map)
+                            (:ok store-map)
+                              match
+                                try-decode-map-as store-map $ Map Tag app.schema/DataValue
+                                (:ok decoded-store)
+                                  Result :ok $ ServerMessage :snapshot rev decoded-store
+                                (:err reason)
+                                  invalid-message $ str "|Invalid snapshot envelope: " reason
+                            (:err _)
+                              invalid-message $ str "|Invalid snapshot envelope: " message
+                        (:err _)
+                          invalid-message $ str "|Invalid snapshot envelope: " message
+                    (:patch base-revision revision changes)
+                      match (try-decode-map-as base-revision 'Number)
+                        (:ok base-rev)
+                          match (try-decode-map-as revision 'Number)
+                            (:ok rev)
+                              match
+                                try-decode-map-as changes $ List recollect.edn-diff/TwigChange
+                                (:ok decoded-list)
+                                  Result :ok $ ServerMessage :patch base-rev rev decoded-list
+                                (:err reason)
+                                  invalid-message $ str "|Invalid patch envelope: " reason
+                            (:err _)
+                              invalid-message $ str "|Invalid patch envelope: " message
+                        (:err _)
+                          invalid-message $ str "|Invalid patch envelope: " message
+                    (:effect/pong)
+                      Result :ok $ ServerMessage :effect/pong
+                    _ $ invalid-message $ str "|Unknown server message: " message
+              invalid-message $ str "|Unknown server message: " data
           :schema $ quote $ Fn Input
             -> $ Result ServerMessage MessageDecodeError
             :generics Input
@@ -5683,6 +5819,14 @@
           :code $ quote $ defn format-server-snapshot (revision view)
             str "|[] :snapshot " revision "| " $ edn-diff/fmt-twig-val view
           :schema $ quote $ Fn Number edn-diff/TwigVal (-> String)
+        'history-route->twig-val $ %{} 'CodeEntry
+          :code $ quote $ defn history-route->twig-val (hr)
+            edn-diff/twig-fields $ []
+              edn-diff/twig-field :year $ edn-diff/num->twig-val $ :year hr
+              edn-diff/twig-field :week $ edn-diff/num->twig-val $ :week hr
+              edn-diff/twig-field :start $ edn-diff/str->twig-val $ :start hr
+              edn-diff/twig-field :end $ edn-diff/str->twig-val $ :end hr
+          :schema $ quote $ Fn HistoryRoute (-> edn-diff/TwigVal)
         'invalid-message $ %{} 'CodeEntry
           :code $ quote $ defn invalid-message (detail)
             Result :err $ MessageDecodeError :invalid detail
@@ -5698,12 +5842,6 @@
                 (:err error)
                   assert= (MessageDecodeError :invalid |invalid-envelope) error
             :tags $ #{} :client :server
-        'legacy-menu-action $ %{} 'CodeEntry
-          :code $ quote $ defn legacy-menu-action (value)
-            if (enum? value)
-              decode-map-as (&enum:nth value 1) Tag
-              raise "|Menu selection must be an item enum"
-          :schema $ quote $ Fn Input (-> Tag) (:generics Input) (:open :decode)
         'load-database $ %{} 'CodeEntry
           :code $ quote $ defn load-database (raw)
             match (decode-database raw)
@@ -5779,85 +5917,27 @@
           :schema $ quote $ Fn Number (-> SessionRecord)
         'normalize-enum-head $ %{} 'CodeEntry
           :code $ quote $ defn normalize-enum-head (head)
-            if (tag? head) head $ to-tag $ str head
+            match (try-decode-map-as head 'Tag)
+              (:ok t) t
+              (:err _)
+                to-tag $ str head
           :schema $ quote $ Fn T (-> Tag) (:generics T) (:open :decode)
-        'normalize-note-map $ %{} 'CodeEntry
-          :code $ quote $ defn normalize-note-map (raw)
-            if (map? raw)
-              &map:fold-kv raw ({})
-                fn (acc key value)
-                  assoc acc key $ normalize-note-record value
-              , raw
-          :schema $ quote $ Fn Input (-> Dynamic) (:generics Input) (:open :decode)
-        'normalize-note-record $ %{} 'CodeEntry
-          :code $ quote $ defn normalize-note-record (raw)
-            if (map? raw)
-              match (calcit.core/get raw :updated-time)
-                (:some value)
-                  if (nil? value) (.dissoc raw :updated-time) raw
-                (:none) (.dissoc raw :updated-time)
-              , raw
-          :schema $ quote $ Fn Input (-> Dynamic) (:generics Input) (:open :decode)
-        'normalize-task-map $ %{} 'CodeEntry
-          :code $ quote $ defn normalize-task-map (raw)
-            if (map? raw)
-              &map:fold-kv raw ({})
-                fn (acc key value)
-                  assoc acc key $ normalize-task-record value
-              , raw
-          :schema $ quote $ Fn Input (-> Dynamic) (:generics Input) (:open :decode)
-        'normalize-task-record $ %{} 'CodeEntry
-          :code $ quote $ defn normalize-task-record (raw)
-            if (map? raw)
-              foldl ([] :created-time :touched-time :finished-time :archived-time) raw $ fn (entry field)
-                match (calcit.core/get entry field)
-                  (:some value)
-                    if
-                      or (nil? value) (&= value None)
-                      .dissoc entry field
-                      , entry
-                  (:none) (.dissoc entry field)
-              , raw
-          :schema $ quote $ Fn Input (-> Dynamic) (:generics Input) (:open :decode)
-          :tests $ []
-            %{} 'TestEntry (:name |preserves-present-values-and-removes-legacy-nil)
-              :code $ quote $
-                fn ()
-                  fn-type $ Fn (-> Unit) (:open :decode)
-                  let
-                      raw $ {} (:id |task) (:created-time 0) (:touched-time None) (:finished-time false) (:extra |preserved)
-                      normalized $ decode-map-as (normalize-task-record raw) (Map Tag DataValue)
-                    assert=
-                      {} (:id |task) (:created-time 0) (:finished-time false) (:extra |preserved)
-                      , normalized
-                    assert= (Some None) (get raw :touched-time)
-                    assert= None $ get normalized :touched-time
-                    assert= None $ get normalized :archived-time
-                  , &unit
-              :tags $ #{} :server
-            %{} 'TestEntry (:name |preserves-non-map-input-for-decoder)
-              :code $ quote $
-                fn ()
-                  fn-type $ Fn (-> Unit) (:open :decode)
-                  do
-                    assert= None $ normalize-task-record None
-                    assert= false $ normalize-task-record false
-                    assert= 0 $ normalize-task-record 0
-                    assert= | $ normalize-task-record |
-                  , &unit
-              :tags $ #{} :server
-        'normalize-user-tasks $ %{} 'CodeEntry
-          :code $ quote $ defn normalize-user-tasks (raw)
-            if (map? raw)
-              &map:fold-kv raw ({})
-                fn (acc key value)
-                  assoc acc key $ normalize-task-map value
-              , raw
-          :schema $ quote $ Fn Input (-> Dynamic) (:generics Input) (:open :decode)
         'note $ %{} 'CodeEntry
           :code $ quote $ def note
             {} (:id None) (:time None) (:updated-time None) (:text None)
           :schema $ quote $ Map Tag DataValue
+        'note-record->twig-val $ %{} 'CodeEntry
+          :code $ quote $ defn note-record->twig-val (note)
+            let
+                base $ []
+                  edn-diff/twig-field :id $ edn-diff/str->twig-val $ :id note
+                  edn-diff/twig-field :text $ edn-diff/str->twig-val $ :text note
+                  edn-diff/twig-field :time $ edn-diff/num->twig-val $ :time note
+              edn-diff/twig-fields $ match (:updated-time note)
+                (:none) base
+                (:some t)
+                  append base $ edn-diff/twig-field :updated-time $ edn-diff/num->twig-val t
+          :schema $ quote $ Fn NoteRecord (-> edn-diff/TwigVal)
         'note-to-map $ %{} 'CodeEntry
           :code $ quote $ defn note-to-map (note)
             let
@@ -5869,6 +5949,18 @@
               assoc-opt-num m :updated-time $ :updated-time note
           :schema $ quote $ Fn NoteRecord
             -> $ Map Tag DataValue
+        'notes-route->twig-val $ %{} 'CodeEntry
+          :code $ quote $ defn notes-route->twig-val (nr)
+            edn-diff/twig-fields $ []
+              edn-diff/twig-field :year $ edn-diff/num->twig-val $ :year nr
+              edn-diff/twig-field :month $ edn-diff/num->twig-val $ :month nr
+          :schema $ quote $ Fn NotesRoute (-> edn-diff/TwigVal)
+        'notification-record->twig-val $ %{} 'CodeEntry
+          :code $ quote $ defn notification-record->twig-val (n)
+            edn-diff/twig-fields $ []
+              edn-diff/twig-field :id $ edn-diff/str->twig-val $ :id n
+              edn-diff/twig-field :text $ edn-diff/str->twig-val $ :text n
+          :schema $ quote $ Fn NotificationRecord (-> edn-diff/TwigVal)
         'op-to-wire $ %{} 'CodeEntry
           :code $ quote $ defn op-to-wire (op)
             match op
@@ -5990,11 +6082,12 @@
             match (destruct-list path)
               (:none) (Some base)
               (:some field tail)
-                if (map? base)
-                  match (get base field)
-                    (:some value) (recur value tail)
-                    (:none) None
-                  , None
+                match (try-decode-map-as base 'Map)
+                  (:ok m)
+                    match (get m field)
+                      (:some value) (recur value tail)
+                      (:none) None
+                  (:err _) None
           :schema $ quote $ Fn Dynamic (List K)
             -> $ Option Dynamic
             :generics K
@@ -6062,6 +6155,22 @@
                         [] :users None
                   , &unit
               :tags $ #{} :option-wire-contract :server
+        'route->twig-val $ %{} 'CodeEntry
+          :code $ quote $ defn route->twig-val (route)
+            match route
+              (:home)
+                edn-diff/twig-fields $ [] $ edn-diff/twig-field :name (edn-diff/tag->twig-val :home)
+              (:profile)
+                edn-diff/twig-fields $ [] $ edn-diff/twig-field :name (edn-diff/tag->twig-val :profile)
+              (:history hr)
+                edn-diff/twig-fields $ []
+                  edn-diff/twig-field :name $ edn-diff/tag->twig-val :history
+                  edn-diff/twig-field :data $ .to-twig-val hr
+              (:notes nr)
+                edn-diff/twig-fields $ []
+                  edn-diff/twig-field :name $ edn-diff/tag->twig-val :notes
+                  edn-diff/twig-field :data $ .to-twig-val nr
+          :schema $ quote $ Fn Route (-> edn-diff/TwigVal)
         'route-operation $ %{} 'CodeEntry
           :code $ quote $ defn route-operation (data)
             match (decode-route data)
@@ -6098,6 +6207,22 @@
               :router $ {} (:name :home) (:data None) (:router None)
               :messages $ {}
           :schema $ quote $ Map Tag DataValue
+        'session-record->twig-val $ %{} 'CodeEntry
+          :code $ quote $ defn session-record->twig-val (session)
+            let
+                init $ assert-type ([]) (List edn-diff/TwigEntry)
+                msg-entries $ foldl
+                  map-entries $ :messages session
+                  , init $ fn (acc pair)
+                    append acc $ edn-diff/twig-entry-str (:key pair)
+                      .to-twig-val $ :value pair
+                base $ []
+                  edn-diff/twig-field :id $ edn-diff/num->twig-val $ :id session
+                  edn-diff/twig-field :router $ .to-twig-val $ :router session
+                  edn-diff/twig-field :messages $ edn-diff/TwigVal :map msg-entries
+                with-uid $ append-opt-str-twig base :user-id $ :user-id session
+              edn-diff/twig-fields $ append-opt-str-twig with-uid :nickname $ :nickname session
+          :schema $ quote $ Fn SessionRecord (-> edn-diff/TwigVal)
         'session-to-map $ %{} 'CodeEntry
           :code $ quote $ defn session-to-map (session)
             let
@@ -6120,13 +6245,9 @@
             -> $ Map Tag DataValue
         'store->twig-val $ %{} 'CodeEntry
           :code $ quote $ defn store->twig-val (store)
-            match
-              edn:parse $ format-cirru-edn store
-              (:ok edn) (edn-diff/edn->twig-val edn)
-              (:err msg) (Result :err msg)
-          :schema $ quote $ Fn T
+            Result :ok $ .to-twig-val $ ClientStoreView :fields store
+          :schema $ quote $ Fn (Map Tag DataValue)
             -> $ Result edn-diff/TwigVal String
-            :generics T
         'strip-none-data $ %{} 'CodeEntry
           :code $ quote $ defn strip-none-data (v)
             match v
@@ -6146,6 +6267,19 @@
           :code $ quote $ def task
             {} (:id None) (:text |) (:detail |) (:pending? false) (:created-time None) (:touched-time None) (:finished-time None) (:archived-time None)
           :schema $ quote $ Map Tag DataValue
+        'task-record->twig-val $ %{} 'CodeEntry
+          :code $ quote $ defn task-record->twig-val (task)
+            let
+                base $ []
+                  edn-diff/twig-field :id $ edn-diff/str->twig-val $ :id task
+                  edn-diff/twig-field :text $ edn-diff/str->twig-val $ :text task
+                  edn-diff/twig-field :detail $ edn-diff/str->twig-val $ :detail task
+                  edn-diff/twig-field :pending? $ edn-diff/bool->twig-val $ :pending? task
+                with-ct $ append-opt-num-twig base :created-time $ :created-time task
+                with-tt $ append-opt-num-twig with-ct :touched-time $ :touched-time task
+                with-ft $ append-opt-num-twig with-tt :finished-time $ :finished-time task
+              edn-diff/twig-fields $ append-opt-num-twig with-ft :archived-time $ :archived-time task
+          :schema $ quote $ Fn TaskRecord (-> edn-diff/TwigVal)
         'task-to-map $ %{} 'CodeEntry
           :code $ quote $ defn task-to-map (task)
             let
@@ -6181,6 +6315,59 @@
                 , :sessions $ {} (7 session-record)
                   8 $ new-session 8
           :schema $ quote $ Fn (-> DatabaseRecord)
+        'try-data-value->twig-val $ %{} 'CodeEntry
+          :code $ quote $ defn try-data-value->twig-val (v)
+            match v
+              (Bool b)
+                Result :ok $ edn-diff/bool->twig-val b
+              (Number n)
+                Result :ok $ edn-diff/num->twig-val n
+              (String s)
+                Result :ok $ edn-diff/str->twig-val s
+              (Tag t)
+                Result :ok $ edn-diff/tag->twig-val t
+              (Option opt)
+                match opt
+                  (:none)
+                    Result :ok $ edn-diff/TwigVal :nil
+                  (:some inner) (try-data-value->twig-val inner)
+              (List xs)
+                let
+                    init $ Result :ok $ assert-type ([]) (List edn-diff/TwigVal)
+                    res $ foldl xs init $ fn (acc item)
+                      match acc
+                        (:err msg) (Result :err msg)
+                        (:ok items)
+                          match (try-data-value->twig-val item)
+                            (:ok tv)
+                              Result :ok $ append items tv
+                            (:err msg) (Result :err msg)
+                  match res
+                    (:ok items)
+                      Result :ok $ edn-diff/TwigVal :list items
+                    (:err msg) (Result :err msg)
+              (Map m)
+                let
+                    init $ Result :ok $ assert-type ([]) (List edn-diff/TwigEntry)
+                    res $ foldl (map-entries m) init $ fn (acc pair)
+                      match acc
+                        (:err msg) (Result :err msg)
+                        (:ok entries)
+                          match
+                            data-value->twig-key $ :key pair
+                            (:err msg) (Result :err msg)
+                            (:ok tk)
+                              match
+                                try-data-value->twig-val $ :value pair
+                                (:err msg) (Result :err msg)
+                                (:ok tv)
+                                  Result :ok $ append entries $ edn-diff/TwigEntry :key tk :val tv
+                  match res
+                    (:ok entries)
+                      Result :ok $ edn-diff/TwigVal :map entries
+                    (:err msg) (Result :err msg)
+          :schema $ quote $ Fn DataValue
+            -> $ Result edn-diff/TwigVal String
         'twig-val->tag-map $ %{} 'CodeEntry
           :code $ quote $ defn twig-val->tag-map (v)
             edn->tag-map $ edn-diff/twig-val->edn v
@@ -6222,6 +6409,15 @@
                 :finished $ {}
               :notes $ do note $ {}
           :schema $ quote $ Map Tag DataValue
+        'user-record->twig-val $ %{} 'CodeEntry
+          :code $ quote $ defn user-record->twig-val (u)
+            let
+                base $ []
+                  edn-diff/twig-field :id $ edn-diff/str->twig-val $ :id u
+                  edn-diff/twig-field :name $ edn-diff/str->twig-val $ :name u
+                with-nn $ append-opt-str-twig base :nickname $ :nickname u
+              edn-diff/twig-fields $ append-opt-str-twig with-nn :avatar $ :avatar u
+          :schema $ quote $ Fn UserRecord (-> edn-diff/TwigVal)
         'user-to-map $ %{} 'CodeEntry
           :code $ quote $ defn user-to-map (user)
             let
@@ -6262,16 +6458,18 @@
                   (:ok _)
                     let
                         candidate $ .unwrap $ calcit.core/get users user-id
-                      if (map? candidate)
-                        match (decode-user-record candidate)
-                          (:ok user)
-                            if
-                              = user-id $ :id user
-                              Result :ok users
-                              Result :err $ str |storage.cirru/:users/ user-id "|:id differs from map key"
-                          (:err detail)
-                            Result :err $ str |storage.cirru/:users/ user-id |: detail
-                        Result :err $ str |storage.cirru/:users/ user-id "|:legacy user record expected Map"
+                      match (try-decode-map-as candidate 'Map)
+                        (:ok candidate-map)
+                          match (decode-user-record candidate-map)
+                            (:ok user)
+                              if
+                                = user-id $ :id user
+                                Result :ok users
+                                Result :err $ str |storage.cirru/:users/ user-id "|:id differs from map key"
+                            (:err detail)
+                              Result :err $ str |storage.cirru/:users/ user-id |: detail
+                        (:err _)
+                          Result :err $ str |storage.cirru/:users/ user-id "|:legacy user record expected Map"
           :schema $ quote $ Fn (Map String T)
             -> $ Result (Map String T) String
             :generics T
@@ -7207,83 +7405,91 @@
           :doc "|Project the existing client wire Map. Retain the router Option until its consumer: logged-out wire fields preserve opaque values and explicit nil, while logged-in routing decodes Map after the user boundary. The legacy today/week fields and nil-capable user-key path remain wire/path adapters, not typed business defaults; client consumers validate them separately."
           :code $ quote $ defn twig-container (db session records)
             let
-                session-data $ if (map? session) session schema/session
+                session-data $ match (try-decode-map-as session 'Map)
+                  (:ok m)
+                    decode-map-as m $ Map Tag Dynamic
+                  (:err _)
+                    decode-map-as schema/session $ Map Tag Dynamic
                 user-id $ calcit.core/get session-data :user-id
                 logged-in? $ match user-id
                   (:some value)
                     match
                       try-decode-map-as value $ Option String
                       (:ok opt) (.some? opt)
-                      (:err _) (non-nil? value)
+                      (:err _)
+                        not $ &= value None
                   (:none) false
                 router-option $ calcit.core/get session-data :router
                 base-data $ schema/assoc-legacy-optional
                   {} (:logged-in? logged-in?) (:session session-data)
                     :reel-length $ .len records
                   , :router router-option
-              merge base-data $ decode-map-as
-                if logged-in?
-                  let
-                      user $ match
-                        schema/read-path db $ [] :users $ .unwrap user-id
-                        (:some value)
-                          decode-map-as value $ Map Tag Dynamic
-                        (:none)
-                          decode-map-as None $ Map Tag Dynamic
-                      router $ match router-option
-                        (:some value) (decode-map-as value 'Map)
-                        (:none) (decode-map-as None 'Map)
-                    schema/assoc-legacy-optional
-                      {}
-                        :user $ twig-user user
-                        :router $ assoc router :data $ match (calcit.core/get router :name)
-                          (:some selected-route-name)
-                            match selected-route-name
-                              :home $ schema/assoc-legacy-optional ({}) :tasks $ schema/read-path user ([] :tasks :working)
-                              :history $ schema/assoc-legacy-optional
-                                {} $ :tasks $ twig-tasks-by-week
+                merged $ merge base-data $ decode-map-as
+                  if logged-in?
+                    let
+                        user $ match
+                          schema/read-path db $ [] :users $ .unwrap user-id
+                          (:some value)
+                            decode-map-as value $ Map Tag Dynamic
+                          (:none)
+                            decode-map-as None $ Map Tag Dynamic
+                        router $ match router-option
+                          (:some value) (decode-map-as value 'Map)
+                          (:none) (decode-map-as None 'Map)
+                      schema/assoc-legacy-optional
+                        {}
+                          :user $ twig-user user
+                          :router $ assoc router :data $ match (calcit.core/get router :name)
+                            (:some selected-route-name)
+                              match selected-route-name
+                                :home $ schema/assoc-legacy-optional ({}) :tasks $ schema/read-path user ([] :tasks :working)
+                                :history $ schema/assoc-legacy-optional
+                                  {} $ :tasks $ twig-tasks-by-week
+                                    match (calcit.core/get router :data)
+                                      (:some value) (decode-map-as value 'app.schema/HistoryRoute)
+                                      (:none) (decode-map-as None 'app.schema/HistoryRoute)
+                                    match
+                                      schema/read-path user $ [] :tasks :finished
+                                      (:some value)
+                                        decode-map-as value $ Map String $ Map Tag Dynamic
+                                      (:none)
+                                        decode-map-as None $ Map String $ Map Tag Dynamic
+                                  , :week $ calcit.core/get router :data
+                                :notes $ twig-notes-by-month
                                   match (calcit.core/get router :data)
-                                    (:some value) (decode-map-as value 'app.schema/HistoryRoute)
-                                    (:none) (decode-map-as None 'app.schema/HistoryRoute)
-                                  match
-                                    schema/read-path user $ [] :tasks :finished
+                                    (:some value) (decode-map-as value 'app.schema/NotesRoute)
+                                    (:none) (decode-map-as None 'app.schema/NotesRoute)
+                                  decode-map-as
+                                    match (calcit.core/get user :notes)
+                                      (:some notes-value)
+                                        match (try-decode-map-as notes-value 'Map)
+                                          (:ok notes-map) notes-map
+                                          (:err _) ({})
+                                      (:none) ({})
+                                    Map String $ Map Tag Dynamic
+                                :profile $ twig-members
+                                  match (calcit.core/get db :sessions)
+                                    (:some value)
+                                      decode-map-as value $ Map Dynamic $ Map Tag Dynamic
+                                    (:none)
+                                      decode-map-as None $ Map Dynamic $ Map Tag Dynamic
+                                  match (calcit.core/get db :users)
                                     (:some value)
                                       decode-map-as value $ Map String $ Map Tag Dynamic
                                     (:none)
                                       decode-map-as None $ Map String $ Map Tag Dynamic
-                                , :week $ calcit.core/get router :data
-                              :notes $ twig-notes-by-month
-                                match (calcit.core/get router :data)
-                                  (:some value) (decode-map-as value 'app.schema/NotesRoute)
-                                  (:none) (decode-map-as None 'app.schema/NotesRoute)
-                                decode-map-as
-                                  match (calcit.core/get user :notes)
-                                    (:some notes-value)
-                                      if (map? notes-value) notes-value $ {}
-                                    (:none) ({})
-                                  Map String $ Map Tag Dynamic
-                              :profile $ twig-members
-                                match (calcit.core/get db :sessions)
-                                  (:some value)
-                                    decode-map-as value $ Map Dynamic $ Map Tag Dynamic
-                                  (:none)
-                                    decode-map-as None $ Map Dynamic $ Map Tag Dynamic
-                                match (calcit.core/get db :users)
-                                  (:some value)
-                                    decode-map-as value $ Map String $ Map Tag Dynamic
-                                  (:none)
-                                    decode-map-as None $ Map String $ Map Tag Dynamic
-                              _ $ {}
-                          (:none) ({})
-                        :count $ count $ match (calcit.core/get db :sessions)
-                          (:some value) (decode-map-as value 'Map)
-                          (:none) (decode-map-as None 'Map)
-                        :color $ rand-hex-color!
-                      , :today $ get db :today
-                  {}
-                Map Tag Dynamic
+                                _ $ {}
+                            (:none) ({})
+                          :count $ count $ match (calcit.core/get db :sessions)
+                            (:some value) (decode-map-as value 'Map)
+                            (:none) (decode-map-as None 'Map)
+                          :color $ rand-hex-color!
+                        , :today $ get db :today
+                    {}
+                  Map Tag Dynamic
+              decode-map-as merged $ Map Tag schema/DataValue
           :schema $ quote $ Fn (Map Tag D) S (List R)
-            -> $ Map Tag Dynamic
+            -> $ Map Tag schema/DataValue
             :generics D S R
             :features :io
             :open :decode
@@ -8297,9 +8503,24 @@
             :dispatch $ cumulo-reel.core/ReelOp app.wasi-model/WireOp
             :ping
           :schema $ quote EnumDef
-        'HistoryRoute $ %{} 'CodeEntry (:doc "|Closed :history route payload.")
-          :code $ quote $ defstruct HistoryRoute (:year Number) (:week Number) (:start String) (:end String)
+        'ClientTwigView $ %{} 'CodeEntry
+          :code $ quote $ defstruct ClientTwigView (:logged-in? Bool) (:session app.wasi-model/TimegrassSession) (:reel-length Number)
+            :user $ Option app.wasi-model/TimegrassUser
+            :router diff/TwigVal
+            :count $ Option Number
+            :color $ Option String
+            :today $ Option String
+            :impls diff/ToTwigVal
           :schema $ quote StructDef
+        'ClientTwigView-ToTwigVal $ %{} 'CodeEntry
+          :code $ quote $ defimpl ClientTwigView diff/ToTwigVal (.to-twig-val client-twig-view->twig-val)
+          :schema $ quote Impl
+        'HistoryRoute $ %{} 'CodeEntry (:doc "|Closed :history route payload.")
+          :code $ quote $ defstruct HistoryRoute (:year Number) (:week Number) (:start String) (:end String) (:impls diff/ToTwigVal)
+          :schema $ quote StructDef
+        'HistoryRoute-ToTwigVal $ %{} 'CodeEntry
+          :code $ quote $ defimpl HistoryRoute diff/ToTwigVal (.to-twig-val twig-history-route-map)
+          :schema $ quote Impl
         'NoteEdit $ %{} 'CodeEntry (:doc "|Closed payload for :note/edit.")
           :code $ quote $ defstruct NoteEdit (:id String) (:text String)
           :schema $ quote StructDef
@@ -8307,10 +8528,17 @@
           :doc "|Closed note entity for Timegrass WASI component."
           :code $ quote $ defstruct NoteRecord (:id String) (:text String) (:time Number)
             :updated-time $ Option Number
+            :impls diff/ToTwigVal
           :schema $ quote StructDef
+        'NoteRecord-ToTwigVal $ %{} 'CodeEntry
+          :code $ quote $ defimpl NoteRecord diff/ToTwigVal (.to-twig-val twig-note)
+          :schema $ quote Impl
         'NotesRoute $ %{} 'CodeEntry (:doc "|Closed :notes route payload.")
-          :code $ quote $ defstruct NotesRoute (:year Number) (:month Number)
+          :code $ quote $ defstruct NotesRoute (:year Number) (:month Number) (:impls diff/ToTwigVal)
           :schema $ quote StructDef
+        'NotesRoute-ToTwigVal $ %{} 'CodeEntry
+          :code $ quote $ defimpl NotesRoute diff/ToTwigVal (.to-twig-val twig-notes-route-map)
+          :schema $ quote Impl
         'TaskEdit $ %{} 'CodeEntry (:doc "|Closed payload for :task/update-working.")
           :code $ quote $ defstruct TaskEdit (:id String) (:text String)
           :schema $ quote StructDef
@@ -8321,22 +8549,33 @@
             :touched-time $ Option Number
             :finished-time $ Option Number
             :archived-time $ Option Number
+            :impls diff/ToTwigVal
           :schema $ quote StructDef
+        'TaskRecord-ToTwigVal $ %{} 'CodeEntry
+          :code $ quote $ defimpl TaskRecord diff/ToTwigVal (.to-twig-val twig-task)
+          :schema $ quote Impl
         'TimegrassDb $ %{} 'CodeEntry (:doc "|Closed root Timegrass database state.")
           :code $ quote $ defstruct TimegrassDb (:today String)
             :users $ Map String app.wasi-model/TimegrassUser
             :sessions $ Map Number app.wasi-model/TimegrassSession
           :schema $ quote StructDef
         'TimegrassRoute $ %{} 'CodeEntry (:doc "|Closed router enum matching Timegrass client.")
-          :code $ quote $ defenum TimegrassRoute (:home) (:profile) (:history app.wasi-model/HistoryRoute) (:notes app.wasi-model/NotesRoute)
+          :code $ quote $ defenum TimegrassRoute (:home) (:profile) (:history app.wasi-model/HistoryRoute) (:notes app.wasi-model/NotesRoute) (:impls diff/ToTwigVal)
           :schema $ quote EnumDef
+        'TimegrassRoute-ToTwigVal $ %{} 'CodeEntry
+          :code $ quote $ defimpl TimegrassRoute diff/ToTwigVal (.to-twig-val twig-session-route)
+          :schema $ quote Impl
         'TimegrassSession $ %{} 'CodeEntry (:doc "|Closed Timegrass WebSocket session record.")
           :code $ quote $ defstruct TimegrassSession (:id Number)
             :user-id $ Option String
             :nickname $ Option String
             :router app.wasi-model/TimegrassRoute
             :messages $ Map String cumulo-reel.realtime/MessageRecord
+            :impls diff/ToTwigVal
           :schema $ quote StructDef
+        'TimegrassSession-ToTwigVal $ %{} 'CodeEntry
+          :code $ quote $ defimpl TimegrassSession diff/ToTwigVal (.to-twig-val twig-session)
+          :schema $ quote Impl
         'TimegrassUser $ %{} 'CodeEntry (:doc "|Closed persisted Timegrass user record.")
           :code $ quote $ defstruct TimegrassUser (:id String) (:name String)
             :nickname $ Option String
@@ -8344,7 +8583,11 @@
             :password $ Option String
             :tasks app.wasi-model/UserTasks
             :notes $ Map String app.wasi-model/NoteRecord
+            :impls diff/ToTwigVal
           :schema $ quote StructDef
+        'TimegrassUser-ToTwigVal $ %{} 'CodeEntry
+          :code $ quote $ defimpl TimegrassUser diff/ToTwigVal (.to-twig-val twig-user-view)
+          :schema $ quote Impl
         'UserTasks $ %{} 'CodeEntry
           :doc "|Closed user task buckets (:working, :pending, :finished)."
           :code $ quote $ defstruct UserTasks
@@ -8675,6 +8918,23 @@
                 &+ (&* era 146097) doe
                 , 719468
           :schema $ quote $ Fn Number Number Number (-> Number)
+        'client-twig-view->twig-val $ %{} 'CodeEntry
+          :code $ quote $ defn client-twig-view->twig-val (view)
+            let
+                base-entries $ []
+                  diff/twig-field :logged-in? $ diff/bool->twig-val $ :logged-in? view
+                  diff/twig-field :session $ .to-twig-val $ :session view
+                  diff/twig-field :reel-length $ diff/num->twig-val $ :reel-length view
+                  diff/twig-field :router $ :router view
+              match (:user view)
+                (:none) (diff/twig-fields base-entries)
+                (:some u)
+                  diff/twig-fields $ -> base-entries
+                    append $ diff/twig-field :user $ .to-twig-val u
+                    append $ diff/twig-field :count $ diff/twig-opt-num (:count view)
+                    append $ diff/twig-field :color $ diff/twig-opt-str (:color view)
+                    append $ diff/twig-field :today $ diff/twig-opt-str (:today view)
+          :schema $ quote $ Fn ClientTwigView (-> diff/TwigVal)
         'empty-db $ %{} 'CodeEntry (:doc "|Construct empty TimegrassDb.")
           :code $ quote $ defn empty-db ()
             TimegrassDb :today | :users ({}) :sessions $ {}
@@ -9499,26 +9759,22 @@
           :doc "|Project closed TwigVal view matching app.twig.container/twig-container."
           :code $ quote $ defn project-client-twig (db sess rlen now-ms)
             let
-                base-entries $ []
-                  diff/twig-entry-tag |logged-in? $ diff/TwigVal :bool $ .some? (:user-id sess)
-                  diff/twig-entry-tag |session $ twig-session sess
-                  diff/twig-entry-tag |reel-length $ diff/TwigVal :number rlen
-                  diff/twig-entry-tag |router $ twig-session-route $ :router sess
-              match (:user-id sess)
-                (:none) (diff/TwigVal :map base-entries)
-                (:some uid)
-                  let
-                      fallback-user $ TimegrassUser :id uid :name | :nickname None :avatar None :password None :tasks (empty-tasks) :notes $ {}
-                      user $ .unwrap-or
-                        &map:get (:users db) uid
-                        , fallback-user
-                    diff/TwigVal :map $ -> base-entries
-                      append $ diff/twig-entry-tag |user $ twig-user-view user
-                      append $ diff/twig-entry-tag |router $ twig-authed-router db sess user
-                      append $ diff/twig-entry-tag |count $ diff/TwigVal :number
-                        &map:count $ :sessions db
-                      append $ diff/twig-entry-tag |color $ diff/TwigVal :string (hex-color-from-seed now-ms)
-                      append $ diff/twig-entry-tag |today $ diff/TwigVal :string (:today db)
+                view $ match (:user-id sess)
+                  (:none)
+                    let
+                        sess-route-twig $ .to-twig-val $ :router sess
+                      ClientTwigView :logged-in? false :session sess :reel-length rlen :user None :router sess-route-twig :count None :color None :today None
+                  (:some uid)
+                    let
+                        fallback-user $ TimegrassUser :id uid :name | :nickname None :avatar None :password None :tasks (empty-tasks) :notes $ {}
+                        user $ .unwrap-or
+                          &map:get (:users db) uid
+                          , fallback-user
+                        authed-route-twig $ twig-authed-router db sess user
+                        sess-count $ &map:count $ :sessions db
+                        color-hex $ hex-color-from-seed now-ms
+                      ClientTwigView :logged-in? true :session sess :reel-length rlen :user (Some user) :router authed-route-twig :count (Some sess-count) :color (Some color-hex) :today $ Some $ :today db
+              .to-twig-val view
           :schema $ quote $ Fn TimegrassDb TimegrassSession Number Number (-> diff/TwigVal)
         'project-members $ %{} 'CodeEntry
           :doc "|Project connected sessions map sid -> Option username."
@@ -9614,11 +9870,11 @@
             -> $ Fn TimegrassRoute $ -> diff/TwigVal
         'twig-history-route-map $ %{} 'CodeEntry (:doc "|Encode HistoryRoute into TwigVal.")
           :code $ quote $ defn twig-history-route-map (hr)
-            diff/TwigVal :map $ []
-              diff/twig-entry-tag |year $ diff/TwigVal :number $ :year hr
-              diff/twig-entry-tag |week $ diff/TwigVal :number $ :week hr
-              diff/twig-entry-tag |start $ diff/TwigVal :string $ :start hr
-              diff/twig-entry-tag |end $ diff/TwigVal :string $ :end hr
+            diff/twig-fields $ []
+              diff/twig-field :year $ diff/num->twig-val $ :year hr
+              diff/twig-field :week $ diff/num->twig-val $ :week hr
+              diff/twig-field :start $ diff/str->twig-val $ :start hr
+              diff/twig-field :end $ diff/str->twig-val $ :end hr
           :schema $ quote $ Fn HistoryRoute (-> diff/TwigVal)
         'twig-note $ %{} 'CodeEntry (:doc "|Encode NoteRecord into TwigVal.")
           :code $ quote $ defn twig-note (n)
@@ -9648,9 +9904,9 @@
           :schema $ quote $ Fn NotesRoute (Map String NoteRecord) (-> diff/TwigVal)
         'twig-notes-route-map $ %{} 'CodeEntry (:doc "|Encode NotesRoute into TwigVal.")
           :code $ quote $ defn twig-notes-route-map (nr)
-            diff/TwigVal :map $ []
-              diff/twig-entry-tag |year $ diff/TwigVal :number $ :year nr
-              diff/twig-entry-tag |month $ diff/TwigVal :number $ :month nr
+            diff/twig-fields $ []
+              diff/twig-field :year $ diff/num->twig-val $ :year nr
+              diff/twig-field :month $ diff/num->twig-val $ :month nr
           :schema $ quote $ Fn NotesRoute (-> diff/TwigVal)
         'twig-opt-num $ %{} 'CodeEntry
           :doc "|Encode Option Number as TwigVal :number or :nil."
@@ -9664,36 +9920,36 @@
           :code $ quote $ defn twig-session (s)
             let
                 base $ []
-                  diff/twig-entry-tag |id $ diff/TwigVal :number $ :id s
-                  diff/twig-entry-tag |router $ twig-session-route $ :router s
-                  diff/twig-entry-tag |messages $ cr/twig-messages-map $ :messages s
+                  diff/twig-field :id $ diff/num->twig-val $ :id s
+                  diff/twig-field :router $ .to-twig-val $ :router s
+                  diff/twig-field :messages $ cr/twig-messages-map $ :messages s
                 with-uid $ append-twig-opt-str base |user-id $ :user-id s
-              diff/TwigVal :map $ append-twig-opt-str with-uid |nickname $ :nickname s
+              diff/twig-fields $ append-twig-opt-str with-uid |nickname $ :nickname s
           :schema $ quote $ Fn TimegrassSession (-> diff/TwigVal)
         'twig-session-route $ %{} 'CodeEntry
           :doc "|Encode TimegrassRoute matching app.schema/route-to-map."
           :code $ quote $ defn twig-session-route (r)
             match r
               (:home)
-                diff/TwigVal :map $ []
-                  diff/twig-entry-tag |name $ diff/TwigVal :tag |home
-                  diff/twig-entry-tag |data $ diff/TwigVal :nil
-                  diff/twig-entry-tag |router $ diff/TwigVal :nil
+                diff/twig-fields $ []
+                  diff/twig-field :name $ diff/tag->twig-val :home
+                  diff/twig-field :data $ diff/TwigVal :nil
+                  diff/twig-field :router $ diff/TwigVal :nil
               (:profile)
-                diff/TwigVal :map $ []
-                  diff/twig-entry-tag |name $ diff/TwigVal :tag |profile
-                  diff/twig-entry-tag |data $ diff/TwigVal :nil
-                  diff/twig-entry-tag |router $ diff/TwigVal :nil
+                diff/twig-fields $ []
+                  diff/twig-field :name $ diff/tag->twig-val :profile
+                  diff/twig-field :data $ diff/TwigVal :nil
+                  diff/twig-field :router $ diff/TwigVal :nil
               (:history hr)
-                diff/TwigVal :map $ []
-                  diff/twig-entry-tag |name $ diff/TwigVal :tag |history
-                  diff/twig-entry-tag |data $ twig-history-route-map hr
-                  diff/twig-entry-tag |router $ diff/TwigVal :nil
+                diff/twig-fields $ []
+                  diff/twig-field :name $ diff/tag->twig-val :history
+                  diff/twig-field :data $ .to-twig-val hr
+                  diff/twig-field :router $ diff/TwigVal :nil
               (:notes nr)
-                diff/TwigVal :map $ []
-                  diff/twig-entry-tag |name $ diff/TwigVal :tag |notes
-                  diff/twig-entry-tag |data $ twig-notes-route-map nr
-                  diff/twig-entry-tag |router $ diff/TwigVal :nil
+                diff/twig-fields $ []
+                  diff/twig-field :name $ diff/tag->twig-val :notes
+                  diff/twig-field :data $ .to-twig-val nr
+                  diff/twig-field :router $ diff/TwigVal :nil
           :schema $ quote $ Fn TimegrassRoute (-> diff/TwigVal)
         'twig-task $ %{} 'CodeEntry (:doc "|Encode TaskRecord into TwigVal.")
           :code $ quote $ defn twig-task (t)
