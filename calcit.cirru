@@ -3,16 +3,16 @@
   :about "|Machine-generated snapshot. Do not edit directly — changes will be overwritten. Use `calcit query` to inspect and `calcit edit`/`calcit tree` to modify. Run `calcit docs agents --contract` before mutations; use `--full` for first orientation or changed contract digest. Manual edits must follow format and schema conventions, then run `calcit edit format`."
   :package |app
   :entries $ {}
-    :default $ {} (:description "||Browser client bundle") (:init-fn 'app.client/main!) (:mode :js) (:reload-fn 'app.client/reload!) (:target :browser)
-      :modules $ [] |recollect/ |respo-ui.calcit/ |ws-edn.calcit/ |cumulo-util.calcit/ |respo-message.calcit/ |cumulo-reel.calcit/ |respo-feather.calcit/ |alerts.calcit/ |respo.calcit/ |js-ffi/
+    :default $ {} (:description "||Browser client bundle") (:init-fn 'app.client/main!) (:reload-fn 'app.client/reload!) (:target :browser)
+      :modules $ []
       :type-slots $ {} $ :dispatch-op 'app.schema/Op
-    :server $ {} (:description "||Realtime server") (:init-fn 'app.server/main!) (:mode :native) (:reload-fn 'app.server/reload!) (:target :native)
-      :modules $ [] |recollect/ |cumulo-util.calcit/ |cumulo-reel.calcit/ |calcit.std/ |calcit-wss/
+    :server $ {} (:description "||Realtime server") (:init-fn 'app.server/main!) (:reload-fn 'app.server/reload!) (:target :native)
+      :modules $ []
       :type-slots $ {} $ :dispatch-op 'app.schema/Op
-    :wasi-host $ {} (:init-fn 'app.wasi-host/main!) (:mode :native) (:reload-fn 'app.wasi-host/reload!) (:target :native)
-      :modules $ [] |calcit-wss/ |calcit.std/
-    :wasi-server $ {} (:init-fn 'app.wasi-server/main!) (:mode :native) (:reload-fn 'app.wasi-server/reload!) (:target :wasm)
-      :modules $ [] |recollect/ |calcit.std/ |cumulo-reel.calcit/ |calcit-wss/
+    :wasi-host $ {} (:init-fn 'app.wasi-host/main!) (:reload-fn 'app.wasi-host/reload!) (:target :native)
+      :modules $ []
+    :wasi-server $ {} (:init-fn 'app.wasi-server/main!) (:reload-fn 'app.wasi-server/reload!) (:target :wasm)
+      :modules $ []
   :files $ {}
     'app.client $ %{} 'FileEntry
       :defs $ {}
@@ -1326,9 +1326,9 @@
                     div
                       {} $ :class-name css/row
                       comp-icon :arrow-left
-                        {} (:font-size 16)
+                        {} (:size 16)
                           :color $ hsl 200 80 80
-                          :cursor :pointer
+                          :style $ {} $ :cursor :pointer
                         fn (e d!)
                           fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op (-> Unit) (:features :io :state)
@@ -1342,9 +1342,9 @@
                             schema/Route :history $ schema/HistoryRoute :year y :week w :start (:start bounds) :end $ :end bounds
                       respo.comp.space/space-x 8
                       comp-icon :arrow-right
-                        {} (:font-size 16)
+                        {} (:size 16)
                           :color $ hsl 200 80 80
-                          :cursor :pointer
+                          :style $ {} $ :cursor :pointer
                         fn (e d!)
                           fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op (-> Unit) (:features :io :state)
@@ -2276,7 +2276,7 @@
                   div
                     {} $ :class-name css/row-middle
                     comp-icon :edit
-                      &{} :font-size 16 :cursor :pointer :color $ hsl 200 80 80
+                      &{} :size 16 :color (hsl 200 80 80) :style $ &{} :cursor :pointer
                       fn (e d!)
                         fn-type $ Fn respo.schema/RespoEvent
                           Fn schema/Op (-> Unit) (:features :io :state)
@@ -2293,7 +2293,7 @@
                         , &unit
                     respo.comp.space/space-x 8
                     comp-icon :delete
-                      &{} :font-size 16 :cursor :pointer :color $ hsl 10 80 60
+                      &{} :size 16 :color (hsl 10 80 60) :style $ &{} :cursor :pointer
                       fn (e d!)
                         fn-type $ Fn respo.schema/RespoEvent
                           Fn schema/Op (-> Unit) (:features :io :state)
@@ -2448,7 +2448,7 @@
                         :font-size 16
                       respo.comp.space/space-x 16
                       comp-icon :plus
-                        &{} :font-size 16 :color (hsl 200 80 80) :cursor :pointer
+                        &{} :size 16 :color (hsl 200 80 80) :style $ &{} :cursor :pointer
                         fn (e d!)
                           fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op (-> Unit) (:features :io :state)
@@ -2462,9 +2462,9 @@
                     div
                       {} $ :class-name css/row-middle
                       comp-icon :arrow-left
-                        {} (:font-size 16)
+                        {} (:size 16)
                           :color $ hsl 200 80 80
-                          :cursor :pointer
+                          :style $ {} $ :cursor :pointer
                         fn (e d!)
                           fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op (-> Unit) (:features :io :state)
@@ -2476,9 +2476,9 @@
                               schema/NotesRoute :year year :month $ dec month
                       respo.comp.space/space-x 8
                       comp-icon :arrow-right
-                        {} (:font-size 16)
+                        {} (:size 16)
                           :color $ hsl 200 80 80
-                          :cursor :pointer
+                          :style $ {} $ :cursor :pointer
                         fn (e d!)
                           fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op (-> Unit) (:features :io :state)
@@ -2724,7 +2724,7 @@
                     {} $ :class-name css/row-parted
                     comp-title |Doing
                       Some $ comp-icon :plus
-                        &{} :font-size 14 :color (hsl 200 80 80) :cursor :pointer
+                        &{} :size 14 :color (hsl 200 80 80) :style $ &{} :cursor :pointer
                         fn (e d!)
                           fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op (-> Unit) (:features :io :state)
