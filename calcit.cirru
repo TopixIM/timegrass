@@ -127,14 +127,11 @@
                 loc $ js-ffi.browser/location-snapshot
                 parse-url $ js-cast url-parse $ Fn String Bool (-> app.client/ParsedUrlHost) (:features :js-ffi)
                 url-obj $ parse-url (:href loc) true
-                query $ .-query url-obj
-                host-value $ .-host query
-                port-value $ .-port query
-                host $ if (js-present? host-value)
-                  .unwrap $ js-nullish->option host-value
-                  :hostname loc
-                port $ if (js-present? port-value)
-                  .unwrap $ js-nullish->option port-value
+                query $ url-obj :query
+                host-value $ query :host
+                port-value $ query :port
+                host $ .unwrap-or (js-nullish->option host-value) (:hostname loc)
+                port $ .unwrap-or (js-nullish->option port-value)
                   str $ :port config/site
                 ws-url $ if config/dev? (str |ws:// host |: port) |wss://timegrass.topix.im/ws
               js/console.info |[connection] |opening ws-url
@@ -380,7 +377,7 @@
                     (:none)
                       comp-container None $ :store ready
               fn (op)
-                fn-type $ Fn schema/Op $ -> Unit
+                fn-type $ Fn schema/Op (-> Unit) (:features :io :state)
                 dispatch! op
           :schema $ quote $ Fn (-> Unit) (:features :io :state)
         'request-snapshot! $ %{} 'CodeEntry
@@ -2286,7 +2283,7 @@
                           -> Unit
                           :features :io :state
                         .show edit-plugin d! $ fn (result)
-                          fn-type $ Fn String $ -> Unit
+                          fn-type $ Fn String (-> Unit) (:features :io :state)
                           d! $ schema/Op :note/edit $ schema/NoteEdit :id
                             match (calcit.core/get note :id)
                               (:some value) (decode-map-as value 'String)
@@ -2303,7 +2300,7 @@
                           -> Unit
                           :features :io :state
                         .show remove-plugin d! $ fn ()
-                          fn-type $ Fn $ -> Unit
+                          fn-type $ Fn (-> Unit) (:features :io :state)
                           d! $ schema/Op :note/remove $ match (calcit.core/get note :id)
                             (:some value) (decode-map-as value 'String)
                             (:none) (decode-map-as None 'String)
@@ -2458,7 +2455,7 @@
                             -> Unit
                             :features :io :state
                           .show add-plugin d! $ fn (result)
-                            fn-type $ Fn String $ -> Unit
+                            fn-type $ Fn String (-> Unit) (:features :io :state)
                             d! $ schema/Op :note/add result
                             , &unit
                           , &unit
@@ -2734,7 +2731,7 @@
                             -> Unit
                             :features :io :state
                           .show create-plugin d! $ fn (result)
-                            fn-type $ Fn String $ -> Unit
+                            fn-type $ Fn String (-> Unit) (:features :io :state)
                             d! $ schema/Op :task/create-working result
                             , &unit
                           , &unit
@@ -2751,7 +2748,7 @@
                             js-nullish->option $ :key e
                             , |
                         .show create-plugin d! $ fn (result)
-                          fn-type $ Fn String $ -> Unit
+                          fn-type $ Fn String (-> Unit) (:features :io :state)
                           d! $ schema/Op :task/create-working result
                           , &unit
                       , &unit
@@ -3184,7 +3181,7 @@
                                 do
                                   d! $ app.schema/Op :states cursor new-state
                                   .show update-plugin d! $ fn (text)
-                                    fn-type $ Fn String $ -> Unit
+                                    fn-type $ Fn String (-> Unit) (:features :io :state)
                                     d! $ app.schema/Op :task/update-working $ schema/TaskEdit :id task-id :text (decode-map-as text 'String)
                                     , &unit
                               (:copy)
@@ -3195,7 +3192,7 @@
                                 do
                                   d! $ app.schema/Op :states cursor new-state
                                   .show delete-plugin d! $ fn ()
-                                    fn-type $ Fn $ -> Unit
+                                    fn-type $ Fn (-> Unit) (:features :io :state)
                                     d! $ app.schema/Op :task/remove-working task-id
                                     , &unit
                                   , &unit
