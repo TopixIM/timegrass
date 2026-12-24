@@ -4,7 +4,7 @@ Timegrass
 
 Time flies and tasks grow like grass.
 
-- 源码浏览：[Calcit Viewer](https://repo.calcit-lang.org/calcit-viewer/?repo=TopixIM/timegrass)
+- 源码浏览：<a href="https://repo.calcit-lang.org/calcit-viewer/?repo=TopixIM/timegrass" target="_blank" rel="noopener noreferrer">Calcit Viewer</a>
 
 ### 本轮迁移影响与验收范围
 
