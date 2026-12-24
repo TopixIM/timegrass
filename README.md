@@ -4,6 +4,8 @@ Timegrass
 
 Time flies and tasks grow like grass.
 
+- 源码浏览：[Calcit Viewer](https://repo.calcit-lang.org/calcit-viewer/?repo=TopixIM/timegrass)
+
 ### 本轮迁移影响与验收范围
 
 升级后前端与原生服务使用配对的 Calcit 和 `@calcit/procs` 0.61.0。部署前请备份存档，
