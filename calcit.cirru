@@ -12311,7 +12311,7 @@
                 -> store (assoc :editing-note-id None) (assoc :editing-note-text |)
               _ store
         'initial-store $ %{} 'CodeEntry $ :code
-          quote $ def initial-store $ AppStore :loading? true :busy? false :user None :health None :tab (TabKind :tasks) :auth-mode (AuthMode :login) :auth-username | :auth-password | :auth-invite-code | :auth-nickname | :error-msg None :notice-msg None :tasks ([]) :task-filter (TaskFilter :all) :new-task-text | :editing-task-id None :editing-task-text | :editing-task-detail | :finished-tasks ([]) :finished-total 0 :finished-page 0 :finished-limit 50 :finished-query | :finished-loading? false :notes ([]) :new-note-text | :editing-note-id None :editing-note-text |
+          quote $ def initial-store $ AppStore :loading? true :busy? false :user None :health None :tab (TabKind :tasks) :auth-mode (AuthMode :login) :auth-username | :auth-password | :auth-invite-code | :auth-nickname | :error-msg None :notice-msg None :tasks ([]) :task-filter (TaskFilter :working) :new-task-text | :editing-task-id None :editing-task-text | :editing-task-detail | :finished-tasks ([]) :finished-total 0 :finished-page 0 :finished-limit 50 :finished-query | :finished-loading? false :notes ([]) :new-note-text | :editing-note-id None :editing-note-text |
       :ns $ %{} 'NsEntry $ :code
         quote $ ns app.wasi.web-types $ :require
           app.wasi.domain :refer $ AuthUser HealthInfo NoteRecord TaskRecord
@@ -12439,42 +12439,46 @@
                           :features :io :js-ffi :state
                         d! $ WebOp :set-edit-task-detail $ read-event-value e
                     div
-                      {} $ :class-name |edit-actions
-                      button $ {} (:class-name "|btn btn-sm") (:disabled busy?) (:inner-text "|取消")
-                        :on-click $ on-op $ WebOp :cancel-edit-task
-                      button $ {} (:class-name "|btn btn-primary btn-sm") (:disabled busy?) (:inner-text "|保存")
-                        :on-click $ on-op $ WebOp :save-edit-task
+                      {} $ :class-name |edit-actions-split
+                      button $ {} (:class-name "|ghost-btn ghost-btn-danger") (:disabled busy?) (:inner-text "|删除")
+                        :on-click $ on-op $ WebOp :delete-task tid
+                      div
+                        {} $ :class-name |edit-actions-right
+                        button $ {} (:class-name "|btn btn-sm") (:disabled busy?) (:inner-text "|取消")
+                          :on-click $ on-op $ WebOp :cancel-edit-task
+                        button $ {} (:class-name "|btn btn-primary btn-sm") (:disabled busy?) (:inner-text "|保存")
+                          :on-click $ on-op $ WebOp :save-edit-task
                   div
                     {} $ :class-name |edit-box
-                    div $ {} (:class-name |item-text)
-                      :inner-text $ :text task
-                    if (.empty? detail)
-                      span $ {}
-                      div $ {} (:class-name |item-detail) (:inner-text detail)
-                div
-                  {} $ :class-name |item-footer
-                  div
-                    {} $ :class-name |item-meta
-                    if pending?
-                      span $ {} (:class-name |pending-tag) (:inner-text "|挂起")
-                      span $ {}
-                    span $ {} $ :inner-text
-                      format-time-ms $ :touched-at-ms task
-                  div
-                    {} $ :class-name |item-actions
-                    button $ {} (:class-name "|ghost-btn ghost-btn-done") (:disabled busy?) (:inner-text "|完成")
-                      :on-click $ on-op $ WebOp :finish-task tid
-                    button $ {} (:class-name |ghost-btn) (:disabled busy?)
-                      :inner-text $ if pending? "|恢复" "|挂起"
-                      :on-click $ on-op $ WebOp :toggle-pending-task tid (not pending?)
-                    button $ {} (:class-name |ghost-btn) (:disabled busy?) (:inner-text "|顶置")
-                      :on-click $ on-op $ WebOp :touch-task tid
-                    if editing?
-                      span $ {}
-                      button $ {} (:class-name |ghost-btn) (:disabled busy?) (:inner-text "|编辑")
-                        :on-click $ on-op $ WebOp :start-edit-task task
-                    button $ {} (:class-name "|ghost-btn ghost-btn-danger") (:disabled busy?) (:inner-text "|删除")
-                      :on-click $ on-op $ WebOp :delete-task tid
+                    div
+                      {} $ :class-name |task-row
+                      button $ {} (:class-name |check-btn) (:disabled busy?) (:title "|标记完成") (:inner-text "|✓")
+                        :on-click $ on-op $ WebOp :finish-task tid
+                      div
+                        {} $ :class-name |task-body
+                        div $ {} (:class-name |item-text)
+                          :inner-text $ :text task
+                        if (.empty? detail)
+                          span $ {}
+                          div $ {} (:class-name |item-detail) (:inner-text detail)
+                    div
+                      {} $ :class-name |task-footer
+                      div
+                        {} $ :class-name |item-meta
+                        if pending?
+                          span $ {} (:class-name |pending-tag) (:inner-text "|挂起")
+                          span $ {}
+                        span $ {} $ :inner-text
+                          format-time-ms $ :touched-at-ms task
+                      div
+                        {} $ :class-name |item-actions
+                        button $ {} (:class-name |ghost-btn) (:disabled busy?)
+                          :inner-text $ if pending? "|恢复" "|挂起"
+                          :on-click $ on-op $ WebOp :toggle-pending-task tid (not pending?)
+                        button $ {} (:class-name |ghost-btn) (:disabled busy?) (:inner-text "|顶置")
+                          :on-click $ on-op $ WebOp :touch-task tid
+                        button $ {} (:class-name |ghost-btn) (:disabled busy?) (:inner-text "|编辑")
+                          :on-click $ on-op $ WebOp :start-edit-task task
         'comp-app $ %{} 'CodeEntry
           :code $ quote $ defcomp comp-app (store)
             cond
@@ -12796,6 +12800,7 @@
                 pending-cnt $ count-pending-loop all-tasks 0 total-cnt 0
                 working-cnt $ - total-cnt pending-cnt
                 flt $ :task-filter store
+                is-pending-flt? $ filter-eq? flt $ TaskFilter :pending
                 visible $ filter-active-tasks-loop all-tasks flt 0 total-cnt $ []
                 busy? $ :busy? store
                 cards $ build-active-task-cards-loop visible store 0 (.len visible) ([])
@@ -12813,34 +12818,31 @@
                           -> Unit
                           :features :io :js-ffi :state
                         d! $ WebOp :set-new-task-text $ read-event-value e
-                    button $ {} (:class-name "|btn btn-primary") (:disabled busy?) (:inner-text "|保存")
+                    button $ {} (:class-name "|btn btn-primary") (:disabled busy?) (:inner-text "|添加")
                       :on-click $ on-op $ WebOp :submit-new-task
                 div
                   {} $ :class-name |toolbar
                   div
-                    {} $ :class-name |chip-row
-                    button $ {}
-                      :class-name $ if
-                        filter-eq? flt $ TaskFilter :all
-                        , "|chip chip-active" |chip
-                      :inner-text $ str "|全部 " total-cnt
-                      :on-click $ on-op $ WebOp :set-task-filter (TaskFilter :all)
-                    button $ {}
-                      :class-name $ if
-                        filter-eq? flt $ TaskFilter :working
-                        , "|chip chip-active" |chip
-                      :inner-text $ str "|进行中 " working-cnt
-                      :on-click $ on-op $ WebOp :set-task-filter (TaskFilter :working)
-                    button $ {}
-                      :class-name $ if
-                        filter-eq? flt $ TaskFilter :pending
-                        , "|chip chip-active" |chip
-                      :inner-text $ str "|挂起 " pending-cnt
-                      :on-click $ on-op $ WebOp :set-task-filter (TaskFilter :pending)
+                    {} $ :class-name |segmented-filter
+                    button
+                      {}
+                        :class-name $ if is-pending-flt? |seg-tab "|seg-tab seg-tab-active"
+                        :on-click $ on-op $ WebOp :set-task-filter (TaskFilter :working)
+                      span $ {} $ :inner-text "|进行中"
+                      span $ {} (:class-name |seg-count)
+                        :inner-text $ str working-cnt
+                    button
+                      {}
+                        :class-name $ if is-pending-flt? "|seg-tab seg-tab-active" |seg-tab
+                        :on-click $ on-op $ WebOp :set-task-filter (TaskFilter :pending)
+                      span $ {} $ :inner-text "|挂起"
+                      span $ {} (:class-name |seg-count)
+                        :inner-text $ str pending-cnt
                   button $ {} (:class-name |ghost-btn) (:disabled busy?) (:inner-text "|刷新")
                     :on-click $ on-op $ WebOp :refresh-all
                 if (.empty? visible)
-                  div $ {} (:class-name |empty-state) (:inner-text "|暂无符合条件的进行中任务")
+                  div $ {} (:class-name |empty-state)
+                    :inner-text $ if is-pending-flt? "|暂无挂起的任务" "|暂无进行中的任务"
                   keyed->
                     {} $ :class-name |card-list
                     , cards
