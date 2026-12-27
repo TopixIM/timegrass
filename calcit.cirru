@@ -10144,6 +10144,34 @@
           calcit.web.auth :refer $ hex->buffer
     'app.wasi.db $ %{} 'FileEntry
       :defs $ {}
+        'db-count-finished-tasks $ %{} 'CodeEntry $ :code
+          quote $ defn db-count-finished-tasks (backend req-id owner q-low)
+            fn-type $ Fn UnidBackend String String String
+              -> $ Result Number UnidError
+              :features :io
+            let
+                q $ if (.empty? q-low)
+                  with-param
+                    query-request (str req-id |-count-finished-tasks) "|from tasks\nfilter owner_username == $owner && status == \"finished\"\naggregate { finished_count = count id }"
+                    , |owner $ unid-text owner
+                  with-params
+                    query-request (str req-id |-count-finished-tasks) "|from tasks\nfilter owner_username == $owner && status == \"finished\" && (contains_text (lower text) $q || contains_text (lower detail) $q)\naggregate { finished_count = count id }"
+                    {}
+                      |owner $ unid-text owner
+                      |q $ unid-text q-low
+              let?
+                  resp $ execute-backend backend q
+                match
+                  .first $ :rows resp
+                  (:none) (Result :ok 0)
+                  (:some row)
+                    match (decode-opt-int-col row |finished_count)
+                      (:err msg)
+                        Result :err $ decode-err msg
+                      (:ok cnt-opt)
+                        match cnt-opt
+                          (:none) (Result :ok 0)
+                          (:some n) (Result :ok n)
         'db-create-note $ %{} 'CodeEntry $ :code
           quote $ defn db-create-note (backend req-id owner text now-ms)
             fn-type $ Fn UnidBackend String String String Number
@@ -10308,14 +10336,25 @@
                     rows $ :rows resp
                   decode-task-rows-loop rows 0 (.len rows) ([])
         'db-list-finished-tasks $ %{} 'CodeEntry $ :code
-          quote $ defn db-list-finished-tasks (backend req-id owner)
-            fn-type $ Fn UnidBackend String String
+          quote $ defn db-list-finished-tasks (backend req-id owner q-low page limit)
+            fn-type $ Fn UnidBackend String String String Number Number
               -> $ Result (List TaskRecord) UnidError
               :features :io
             let
-                q $ with-param
-                  query-request (str req-id |-list-finished-tasks) "|from tasks\nfilter owner_username == $owner && status == \"finished\"\nsort -finished_at_ms"
-                  , |owner $ unid-text owner
+                start-row $ + (* page limit) 1
+                end-row $ + start-row $ - limit 1
+                take-line $ str "|take " start-row |..= end-row
+                q $ if (.empty? q-low)
+                  with-param
+                    query-request (str req-id |-list-finished-tasks)
+                      str "|from tasks\nfilter owner_username == $owner && status == \"finished\"\nsort -finished_at_ms\n" take-line
+                    , |owner $ unid-text owner
+                  with-params
+                    query-request (str req-id |-list-finished-tasks)
+                      str "|from tasks\nfilter owner_username == $owner && status == \"finished\" && (contains_text (lower text) $q || contains_text (lower detail) $q)\nsort -finished_at_ms\n" take-line
+                    {}
+                      |owner $ unid-text owner
+                      |q $ unid-text q-low
               let?
                   resp $ execute-backend backend q
                 let
@@ -10921,88 +10960,6 @@
                   assert= (assert-type 201 UInt16) (:status resp-ok)
               :tags $ #{} :io
             %{} 'TestEntry
-              :name |strict-two-user-isolation-and-finished-pagination
-              :code $ quote $ let
-                  cfg $ .unwrap $ app.wasi.config/build-app-config (Some |dev) None None None (Some |GRASS-KEY)
-                  now-ms $ floor $ unix-time-ms
-                  p-alice $ calcit.web.auth/AuthPrincipal :subject |alice :roles ([] |user) :issued-at-ms now-ms :expires-at-ms (+ now-ms 3600000) :session-id |sess-a
-                  p-bob $ calcit.web.auth/AuthPrincipal :subject |bob :roles ([] |user) :issued-at-ms now-ms :expires-at-ms (+ now-ms 3600000) :session-id |sess-b
-                  tok-a $ .unwrap $ calcit.web.auth/sign-jwt-hs256 (:jwt-secret cfg) p-alice
-                  tok-b $ .unwrap $ calcit.web.auth/sign-jwt-hs256 (:jwt-secret cfg) p-bob
-                  mk-task-row $ fn (id owner status text detail)
-                    fn-type $ Fn Number String String String String $ -> (Map String unionid.wire/UnidValue)
-                    {}
-                      |id $ unionid.wire/unid-int id
-                      |legacy_id $ unionid.wire/unid-text |
-                      |owner_username $ unionid.wire/unid-text owner
-                      |status $ unionid.wire/unid-text status
-                      |text $ unionid.wire/unid-text text
-                      |detail $ unionid.wire/unid-text detail
-                      |pending $ unionid.wire/unid-bool false
-                      |created_at_ms $ unionid.wire/unid-int now-ms
-                      |touched_at_ms $ unionid.wire/unid-int now-ms
-                      |finished_at_ms $ unionid.wire/unid-int $ if (= status |finished) now-ms 0
-                      |archived_at_ms $ unionid.wire/unid-int 0
-                  alice-active $ mk-task-row 10 |alice |working "|Alice Private Task" "|secret detail"
-                  fin-1 $ mk-task-row 101 |alice |finished "|Deploy Grass Alpha" "|infra rollout"
-                  fin-2 $ mk-task-row 102 |alice |finished "|Refactor Parser" "|rust crate"
-                  fin-3 $ mk-task-row 103 |alice |finished "|Deploy Grass Beta" "|cdn check"
-                  alice-store $ -> (unionid.mock/empty-mock-store)
-                    unionid.mock/with-mock-rows "|from tasks\nfilter owner_username == $owner && status != \"finished\"\nsort -touched_at_ms" ([]) ([] alice-active)
-                    unionid.mock/with-mock-rows "|from tasks\nfilter owner_username == $owner && status == \"finished\"\nsort -finished_at_ms" ([]) ([] fin-1 fin-2 fin-3)
-                  bob-empty-store $ -> (unionid.mock/empty-mock-store)
-                    unionid.mock/with-mock-rows "|from tasks\nfilter owner_username == $owner && status != \"finished\"\nsort -touched_at_ms" ([]) ([])
-                    unionid.mock/with-mock-rows "|from tasks\nfilter id == $id && owner_username == $owner\ntake 1" ([]) ([])
-                    unionid.mock/with-mock-rows "|delete tasks\nfilter id == $id && owner_username == $owner\nreturning" ([]) ([])
-                  alice-backend $ unionid.client/mock-backend alice-store
-                  bob-backend $ unionid.client/mock-backend bob-empty-store
-                  mk-auth-req $ fn (method path tok body)
-                    fn-type $ Fn HttpMethod String String HttpBody $ -> HttpRequest
-                    HttpRequest :method method :path path :headers
-                      []
-                        calcit.web.http/make-header |authorization $ str "|Bearer " tok
-                        calcit.web.http/make-header |content-type |application/json
-                      , :body body
-                  resp-a-list $ .unwrap $ app.wasi.http/handle-request-with-backend cfg alice-backend
-                    mk-auth-req (HttpMethod :get) |/api/tasks tok-a $ HttpBody :empty
-                  resp-b-list $ .unwrap $ app.wasi.http/handle-request-with-backend cfg bob-backend
-                    mk-auth-req (HttpMethod :get) |/api/tasks tok-b $ HttpBody :empty
-                  upd-body $ .to-json $ JsonValue :object
-                    {} $ |status $ JsonValue :string |finished
-                  resp-b-upd $ .unwrap $ app.wasi.http/handle-request-with-backend cfg bob-backend
-                    mk-auth-req (HttpMethod :put) |/api/tasks/10 tok-b $ HttpBody :text upd-body
-                  resp-b-del $ .unwrap $ app.wasi.http/handle-request-with-backend cfg bob-backend
-                    mk-auth-req (HttpMethod :delete) |/api/tasks/10 tok-b $ HttpBody :empty
-                  resp-unauth $ .unwrap $ app.wasi.http/handle-request-with-backend cfg alice-backend
-                    HttpRequest :method (HttpMethod :get) :path |/api/tasks :headers ([]) :body $ HttpBody :empty
-                  resp-fin-q $ .unwrap $ app.wasi.http/handle-request-with-backend cfg alice-backend
-                    mk-auth-req (HttpMethod :get) |/api/tasks/finished?page=0&limit=1&q=grass tok-a $ HttpBody :empty
-                assert= (assert-type 200 UInt16) (:status resp-a-list)
-                assert= (assert-type 200 UInt16) (:status resp-b-list)
-                assert= (assert-type 404 UInt16) (:status resp-b-upd)
-                assert= (assert-type 404 UInt16) (:status resp-b-del)
-                assert= (assert-type 401 UInt16) (:status resp-unauth)
-                assert= (assert-type 200 UInt16) (:status resp-fin-q)
-                match (:body resp-a-list)
-                  (:text s)
-                    assert= true $ .includes? s "|Alice Private Task"
-                  _ $ raise "|expected text body for alice list"
-                match (:body resp-b-list)
-                  (:text s)
-                    assert= false $ .includes? s "|Alice Private Task"
-                  _ $ raise "|expected text body for bob list"
-                match (:body resp-fin-q)
-                  (:text s)
-                    let
-                        doc $ .unwrap $ json:parse s
-                        page-res $ .unwrap $ app.wasi.domain/json->finished-tasks-page doc
-                      assert= 2 $ :total page-res
-                      assert= 0 $ :page page-res
-                      assert= 1 $ :limit page-res
-                      assert= 1 $ .len $ :tasks page-res
-                  _ $ raise "|expected text body for finished pagination"
-              :tags $ #{} :io
-            %{} 'TestEntry
               :name |qr-login-token-issue-exchange-and-tamper-rejection
               :code $ quote $ let
                   cfg $ .unwrap $ app.wasi.config/build-app-config (Some |dev) None None None (Some |GRASS-KEY)
@@ -11062,6 +11019,88 @@
                             assert= true $ .includes? body-str "|\"token\""
                         _ $ raise "|expected text body for qr-exchange"
                   _ $ raise "|expected text body for qr-token"
+              :tags $ #{} :io
+            %{} 'TestEntry
+              :name |strict-two-user-isolation-and-finished-pagination
+              :code $ quote $ let
+                  cfg $ .unwrap $ app.wasi.config/build-app-config (Some |dev) None None None (Some |GRASS-KEY)
+                  now-ms $ floor $ unix-time-ms
+                  p-alice $ calcit.web.auth/AuthPrincipal :subject |alice :roles ([] |user) :issued-at-ms now-ms :expires-at-ms (+ now-ms 3600000) :session-id |sess-a
+                  p-bob $ calcit.web.auth/AuthPrincipal :subject |bob :roles ([] |user) :issued-at-ms now-ms :expires-at-ms (+ now-ms 3600000) :session-id |sess-b
+                  tok-a $ .unwrap $ calcit.web.auth/sign-jwt-hs256 (:jwt-secret cfg) p-alice
+                  tok-b $ .unwrap $ calcit.web.auth/sign-jwt-hs256 (:jwt-secret cfg) p-bob
+                  mk-task-row $ fn (id owner status text detail)
+                    fn-type $ Fn Number String String String String $ -> (Map String unionid.wire/UnidValue)
+                    {}
+                      |id $ unionid.wire/unid-int id
+                      |legacy_id $ unionid.wire/unid-text |
+                      |owner_username $ unionid.wire/unid-text owner
+                      |status $ unionid.wire/unid-text status
+                      |text $ unionid.wire/unid-text text
+                      |detail $ unionid.wire/unid-text detail
+                      |pending $ unionid.wire/unid-bool false
+                      |created_at_ms $ unionid.wire/unid-int now-ms
+                      |touched_at_ms $ unionid.wire/unid-int now-ms
+                      |finished_at_ms $ unionid.wire/unid-int $ if (= status |finished) now-ms 0
+                      |archived_at_ms $ unionid.wire/unid-int 0
+                  alice-active $ mk-task-row 10 |alice |working "|Alice Private Task" "|secret detail"
+                  fin-1 $ mk-task-row 101 |alice |finished "|Deploy Grass Alpha" "|infra rollout"
+                  count-row $ {} $ |finished_count (unionid.wire/unid-int 2)
+                  alice-store $ -> (unionid.mock/empty-mock-store)
+                    unionid.mock/with-mock-rows "|from tasks\nfilter owner_username == $owner && status != \"finished\"\nsort -touched_at_ms" ([]) ([] alice-active)
+                    unionid.mock/with-mock-rows "|from tasks\nfilter owner_username == $owner && status == \"finished\" && (contains_text (lower text) $q || contains_text (lower detail) $q)\naggregate { finished_count = count id }" ([]) ([] count-row)
+                    unionid.mock/with-mock-rows "|from tasks\nfilter owner_username == $owner && status == \"finished\" && (contains_text (lower text) $q || contains_text (lower detail) $q)\nsort -finished_at_ms\ntake 1..=1" ([]) ([] fin-1)
+                  bob-empty-store $ -> (unionid.mock/empty-mock-store)
+                    unionid.mock/with-mock-rows "|from tasks\nfilter owner_username == $owner && status != \"finished\"\nsort -touched_at_ms" ([]) ([])
+                    unionid.mock/with-mock-rows "|from tasks\nfilter id == $id && owner_username == $owner\ntake 1" ([]) ([])
+                    unionid.mock/with-mock-rows "|delete tasks\nfilter id == $id && owner_username == $owner\nreturning" ([]) ([])
+                  alice-backend $ unionid.client/mock-backend alice-store
+                  bob-backend $ unionid.client/mock-backend bob-empty-store
+                  mk-auth-req $ fn (method path tok body)
+                    fn-type $ Fn HttpMethod String String HttpBody $ -> HttpRequest
+                    HttpRequest :method method :path path :headers
+                      []
+                        calcit.web.http/make-header |authorization $ str "|Bearer " tok
+                        calcit.web.http/make-header |content-type |application/json
+                      , :body body
+                  resp-a-list $ .unwrap $ app.wasi.http/handle-request-with-backend cfg alice-backend
+                    mk-auth-req (HttpMethod :get) |/api/tasks tok-a $ HttpBody :empty
+                  resp-b-list $ .unwrap $ app.wasi.http/handle-request-with-backend cfg bob-backend
+                    mk-auth-req (HttpMethod :get) |/api/tasks tok-b $ HttpBody :empty
+                  upd-body $ .to-json $ JsonValue :object
+                    {} $ |status $ JsonValue :string |finished
+                  resp-b-upd $ .unwrap $ app.wasi.http/handle-request-with-backend cfg bob-backend
+                    mk-auth-req (HttpMethod :put) |/api/tasks/10 tok-b $ HttpBody :text upd-body
+                  resp-b-del $ .unwrap $ app.wasi.http/handle-request-with-backend cfg bob-backend
+                    mk-auth-req (HttpMethod :delete) |/api/tasks/10 tok-b $ HttpBody :empty
+                  resp-unauth $ .unwrap $ app.wasi.http/handle-request-with-backend cfg alice-backend
+                    HttpRequest :method (HttpMethod :get) :path |/api/tasks :headers ([]) :body $ HttpBody :empty
+                  resp-fin-q $ .unwrap $ app.wasi.http/handle-request-with-backend cfg alice-backend
+                    mk-auth-req (HttpMethod :get) |/api/tasks/finished?page=0&limit=1&q=grass tok-a $ HttpBody :empty
+                assert= (assert-type 200 UInt16) (:status resp-a-list)
+                assert= (assert-type 200 UInt16) (:status resp-b-list)
+                assert= (assert-type 404 UInt16) (:status resp-b-upd)
+                assert= (assert-type 404 UInt16) (:status resp-b-del)
+                assert= (assert-type 401 UInt16) (:status resp-unauth)
+                assert= (assert-type 200 UInt16) (:status resp-fin-q)
+                match (:body resp-a-list)
+                  (:text s)
+                    assert= true $ .includes? s "|Alice Private Task"
+                  _ $ raise "|expected text body for alice list"
+                match (:body resp-b-list)
+                  (:text s)
+                    assert= false $ .includes? s "|Alice Private Task"
+                  _ $ raise "|expected text body for bob list"
+                match (:body resp-fin-q)
+                  (:text s)
+                    let
+                        doc $ .unwrap $ json:parse s
+                        page-res $ .unwrap $ app.wasi.domain/json->finished-tasks-page doc
+                      assert= 2 $ :total page-res
+                      assert= 0 $ :page page-res
+                      assert= 1 $ :limit page-res
+                      assert= 1 $ .len $ :tasks page-res
+                  _ $ raise "|expected text body for finished pagination"
               :tags $ #{} :io
         'filter-tasks-by-query-loop $ %{} 'CodeEntry $ :code
           quote $ defn filter-tasks-by-query-loop (tasks i n q-low acc)
@@ -11239,8 +11278,6 @@
                 let?
                     page-opt $ or-bad-request $ query-int qmap |page
                     limit-opt $ or-bad-request $ query-int qmap |limit
-                    all-finished $ unid-res (:request-id ctx)
-                      db-list-finished-tasks backend (:request-id ctx) (:subject principal)
                   let
                       raw-page $ match page-opt
                         (:none) 0
@@ -11258,19 +11295,20 @@
                         (:none) |
                         (:some s) (.trim s "| ")
                       q-low $ ascii-lower q-raw
-                      filtered $ if (.empty? q-low) all-finished $ filter-tasks-by-query-loop all-finished 0 (.len all-finished) q-low ([])
-                      total $ .len filtered
-                      start-i $ * page limit
-                      end-raw $ + start-i limit
-                      end-i $ if (> end-raw total) total end-raw
-                      page-items $ if (>= start-i total) ([])
-                        slice-tasks-loop filtered start-i end-i $ []
-                    Result :ok $ ok-json $ JsonValue :object
-                      {}
-                        |tasks $ JsonValue :array page-items
-                        |total $ JsonValue :number total
-                        |page $ JsonValue :number page
-                        |limit $ JsonValue :number limit
+                    let?
+                        total $ unid-res (:request-id ctx)
+                          db-count-finished-tasks backend (:request-id ctx) (:subject principal) q-low
+                        page-tasks $ if
+                          >= (* page limit) total
+                          Result :ok $ []
+                          unid-res (:request-id ctx)
+                            db-list-finished-tasks backend (:request-id ctx) (:subject principal) q-low page limit
+                      Result :ok $ ok-json $ JsonValue :object
+                        {}
+                          |tasks $ JsonValue :array $ tasks->json-array page-tasks 0 (.len page-tasks) ([])
+                          |total $ JsonValue :number total
+                          |page $ JsonValue :number page
+                          |limit $ JsonValue :number limit
         'make-list-notes-handler $ %{} 'CodeEntry $ :code
           quote $ defn make-list-notes-handler (backend)
             fn-type $ Fn UnidBackend $ ->
@@ -11538,7 +11576,7 @@
       :ns $ %{} 'NsEntry $ :code
         quote $ ns app.wasi.http $ :require
           app.wasi.config :refer $ AppConfig load-app-config
-          app.wasi.db :refer $ db-create-note db-create-task db-delete-note db-delete-task db-find-owner-task db-find-user-by-username db-health db-insert-user db-list-active-tasks db-list-finished-tasks db-list-notes db-update-note db-update-task timegrass-wasi-backend unid-error->api-error
+          app.wasi.db :refer $ db-count-finished-tasks db-create-note db-create-task db-delete-note db-delete-task db-find-owner-task db-find-user-by-username db-health db-insert-user db-list-active-tasks db-list-finished-tasks db-list-notes db-update-note db-update-task timegrass-wasi-backend unid-error->api-error
           app.wasi.domain :refer $ NoteRecord TaskRecord UserRecord normalize-username note->json task->json user->public-json validate-note-text validate-password validate-task-status validate-task-text
           calcit.web.auth :refer $ AuthPrincipal hash-password issue-qr-login-token seal-session sign-jwt-hs256 verify-password verify-qr-login-token verify-shared-secret
           calcit.web.http :refer $ ApiError CookieSpec SameSite ascii-lower clear-cookie-header created-json error-response forbidden internal-error json-opt-bool json-opt-str json-req-str json-response map-err->api-error not-found ok-json option-or-err or-bad-request parse-strict-int query-first query-int read-json-body require-json-object set-cookie-header unauthorized with-header
