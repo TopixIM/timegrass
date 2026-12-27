@@ -1,0 +1,3 @@
+from notes
+filter owner_username == $owner
+sort -updated_at_ms

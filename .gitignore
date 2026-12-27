@@ -1,20 +1,25 @@
 
 .compact-inc.cirru
 .calcit-error.cirru
-.calcit/
 
 js-out/
+.calcit/
+compact.cirru
+package.cirru
 node_modules/
 dist/
+dist-server/
+build/
+out-page/
 
 yarn-error.log
 
 storage.cirru
 backups/
 
+timegrass.cirru
 
 .DS_Store
-
 .yarn/*.gz
 .pnp.cjs
 .pnp.loader.mjs

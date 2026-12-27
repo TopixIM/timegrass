@@ -1,0 +1,46 @@
+struct User {
+  id: int
+  username: text
+  nickname: text
+  password_hash: text
+  created_at_ms: int
+}
+
+struct Task {
+  id: int
+  legacy_id: text
+  owner_username: text
+  status: text
+  text: text
+  detail: text
+  pending: bool
+  created_at_ms: int
+  touched_at_ms: int
+  finished_at_ms: int
+  archived_at_ms: int
+}
+
+struct Note {
+  id: int
+  legacy_id: text
+  owner_username: text
+  text: text
+  created_at_ms: int
+  updated_at_ms: int
+}
+
+table users: User {
+  key id
+  unique index username
+}
+
+table tasks: Task {
+  key id
+  index owner_username
+  index status
+}
+
+table notes: Note {
+  key id
+  index owner_username
+}

@@ -1,0 +1,3 @@
+from tasks
+filter owner_username == $owner && status == "finished"
+sort -finished_at_ms

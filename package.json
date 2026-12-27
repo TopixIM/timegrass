@@ -2,25 +2,17 @@
   "name": "timegrass",
   "version": "0.2.0",
   "packageManager": "yarn@4.18.0",
-  "description": "Cumulo Workflow",
+  "description": "Time flies and tasks grow like grass.",
   "engines": {
     "node": ">=24"
   },
   "main": "index.js",
   "scripts": {
-    "check-client": "calcit calcit.cirru --check-only --all-defs --include-tests && calcit calcit.cirru test --tag :client --require-match",
-    "check-server": "calcit calcit.cirru --entry server --check-only --all-defs --include-tests && calcit calcit.cirru --entry server test --exclude-tag :js --exclude-tag :wasi-server --require-match",
-    "check-sync": "yarn check-client && yarn check-server && calcit calcit.cirru analyze weak-types --only deprecated-call",
-    "check-dayjs-adapter": "node check-dayjs-adapter.mjs",
-    "check-title-contract": "node check-title-contract.mjs",
-    "check-session-messages": "node check-session-messages.mjs",
-    "check-typed-database": "calcit calcit.cirru --entry server --init-fn app.updater/updater --reload-fn app.schema/load-database --emit-path .calcit/js-server js && calcit calcit.cirru --entry server --init-fn app.twig.user/twig-user --reload-fn app.twig.user/twig-user --emit-path .calcit/js-twig-user js && node check-typed-database.mjs",
-    "compile-page": "calcit calcit.cirru js",
-    "build-wasi": "calcit calcit.cirru wasi --world realtime --entry wasi-server --emit-path .calcit/wasi-out",
-    "run-wasi-server": "yarn build-wasi && calcit calcit.cirru --entry wasi-host",
-    "dev-page": "vite --force",
+    "compile-page": "calcit calcit.cirru --entry web js",
     "release-page": "vite build --base=${VITE_BASE_URL:-./}",
-    "watch-page": "calcit calcit.cirru -w js"
+    "watch-page": "calcit calcit.cirru --entry web js --watch",
+    "dev-page": "vite --force",
+    "build-wasi": "calcit calcit.cirru wasi --world http --entry http --emit-path build/"
   },
   "repository": {
     "type": "git",
@@ -37,6 +29,6 @@
     "copy-text-to-clipboard": "^3.2.2",
     "feather-icons": "^4.29.2",
     "url-parse": "^1.5.10",
-    "vite": "^8.3.3"
+    "vite": "^8.2.6"
   }
 }

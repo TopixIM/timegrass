@@ -1,22 +1,561 @@
 <!DOCTYPE html>
-<html>
-
+<html lang="zh-CN">
 <head>
-  <title>Timegrass</title>
-  <link href="https://cdn.tiye.me/logo/timegrass.png" rel="icon" type="image/png" />
-  <meta charset="utf-8">
-  <meta name="theme-color" content="#51C766" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no"/>
-  <link rel="manifest" href="assets/manifest.json">
-  <link rel="stylesheet" type="text/css" href="https://cdn.tiye.me/favored-fonts/main-fonts.css">
-  <link rel="stylesheet" type="text/css" href="./assets/main.css">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#f4f8f5" />
+  <title>Timegrass · 时间与任务草坪</title>
+  <link href="/timegrass-icon.svg" rel="icon" type="image/svg+xml" />
+  <link href="/timegrass-icon.png" rel="icon" type="image/png" />
+  <link href="/timegrass-icon.png" rel="apple-touch-icon" />
+  <style>
+    :root {
+      --tg-canvas: #f4f8f5;
+      --tg-surface: #ffffff;
+      --tg-surface-muted: #eaf2ec;
+      --tg-surface-hover: #dfece3;
+      --tg-border: rgba(24, 64, 38, 0.09);
+      --tg-border-strong: rgba(24, 64, 38, 0.16);
+      --tg-text: #18261c;
+      --tg-text-secondary: #526859;
+      --tg-text-muted: #7a9181;
+      --tg-primary: #2fa852;
+      --tg-primary-bright: #42c864;
+      --tg-primary-hover: #258e43;
+      --tg-primary-soft: #e2f6e7;
+      --tg-primary-ink: #145727;
+      --tg-amber: #b4690e;
+      --tg-amber-soft: #fdf2dc;
+      --tg-danger: #c63636;
+      --tg-danger-soft: #fdeaea;
+      --tg-shadow-card: 0 1px 2px rgba(18, 52, 28, 0.04), 0 4px 12px rgba(18, 52, 28, 0.04);
+      --tg-shadow-elev: 0 4px 16px rgba(18, 52, 28, 0.08);
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 8px;
+      --radius-pill: 999px;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Inter, Roboto, sans-serif;
+      background: var(--tg-canvas);
+      color: var(--tg-text);
+      line-height: 1.5;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Flush 46px Sticky Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      height: 46px;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--tg-border);
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .topbar-inner {
+      width: 100%;
+      max-width: 820px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .brand-logo {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      flex-shrink: 0;
+      background: url("/timegrass-icon.svg") center / contain no-repeat;
+    }
+    .brand-title {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--tg-text);
+      white-space: nowrap;
+    }
+    .brand-user {
+      font-size: 12px;
+      color: var(--tg-text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Desktop inline nav */
+    .desktop-nav {
+      display: none;
+      align-items: center;
+      gap: 2px;
+    }
+    .nav-btn {
+      padding: 5px 12px;
+      border-radius: var(--radius-pill);
+      border: none;
+      background: transparent;
+      color: var(--tg-text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .nav-btn:hover {
+      background: var(--tg-surface-muted);
+      color: var(--tg-text);
+    }
+    .nav-btn-active {
+      background: var(--tg-primary-soft);
+      color: var(--tg-primary-ink);
+    }
+    .nav-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 0 6px;
+      border-radius: var(--radius-pill);
+      background: rgba(24, 64, 38, 0.07);
+      color: var(--tg-text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+    .nav-btn-active .nav-badge {
+      background: rgba(47, 168, 82, 0.18);
+      color: var(--tg-primary-ink);
+    }
+
+    /* Main Content Container */
+    .main-wrap {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 12px 12px calc(76px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Mobile Bottom Tab Bar */
+    .mobile-tabbar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 50;
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-top: 1px solid var(--tg-border);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      padding: 5px 4px calc(6px + env(safe-area-inset-bottom));
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--tg-text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 2px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+    .tab-icon {
+      width: 44px;
+      height: 24px;
+      border-radius: var(--radius-pill);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .tab-btn-active {
+      color: var(--tg-primary-ink);
+    }
+    .tab-btn-active .tab-icon {
+      background: var(--tg-primary-soft);
+      color: var(--tg-primary-ink);
+    }
+
+    @media (min-width: 720px) {
+      .topbar { padding: 0 20px; }
+      .desktop-nav { display: flex; }
+      .mobile-tabbar { display: none; }
+      .main-wrap { padding: 16px 20px 48px; gap: 12px; }
+    }
+
+    /* Auth Shell */
+    .auth-shell {
+      max-width: 390px;
+      width: 100%;
+      margin: 40px auto 0;
+      padding: 0 14px;
+    }
+    .auth-card {
+      background: var(--tg-surface);
+      border: 1px solid var(--tg-border);
+      border-radius: 18px;
+      padding: 24px 22px;
+      box-shadow: var(--tg-shadow-elev);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .auth-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 6px;
+    }
+    .auth-logo {
+      width: 56px;
+      height: 56px;
+      border-radius: 15px;
+      background: url("/timegrass-icon.svg") center / contain no-repeat;
+      filter: drop-shadow(0 5px 12px rgba(47, 168, 82, 0.28));
+    }
+    .auth-title {
+      font-size: 19px;
+      font-weight: 700;
+      margin: 0;
+    }
+    .auth-sub {
+      font-size: 12.5px;
+      color: var(--tg-text-secondary);
+      margin: 0;
+    }
+    .segmented {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--tg-surface-muted);
+      padding: 3px;
+      border-radius: var(--radius-pill);
+      gap: 3px;
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--tg-text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 10px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+    }
+    .seg-btn-active {
+      background: var(--tg-surface);
+      color: var(--tg-text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+
+    /* Standalone Cards */
+    .composer-card {
+      background: var(--tg-surface);
+      border: 1px solid var(--tg-border);
+      border-radius: var(--radius-lg);
+      padding: 12px 14px;
+      box-shadow: var(--tg-shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .composer-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .card-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .item-card {
+      background: var(--tg-surface);
+      border: 1px solid var(--tg-border);
+      border-radius: var(--radius-lg);
+      padding: 12px 14px;
+      box-shadow: var(--tg-shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      transition: border-color 0.14s ease;
+    }
+    .item-card:hover {
+      border-color: var(--tg-border-strong);
+    }
+    .item-card-pending {
+      border-left: 3px solid var(--tg-amber);
+    }
+    .item-text {
+      font-size: 14.5px;
+      font-weight: 500;
+      color: var(--tg-text);
+      white-space: pre-wrap;
+      word-break: break-word;
+      line-height: 1.5;
+    }
+    .item-detail {
+      font-size: 13px;
+      color: var(--tg-text-secondary);
+      white-space: pre-wrap;
+      word-break: break-word;
+      background: var(--tg-canvas);
+      border-radius: var(--radius-sm);
+      padding: 7px 10px;
+      line-height: 1.5;
+    }
+    .item-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 2px;
+    }
+    .item-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--tg-text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .pending-tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: var(--radius-pill);
+      background: var(--tg-amber-soft);
+      color: var(--tg-amber);
+    }
+
+    /* Subtle Low-Key Ghost Actions */
+    .item-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-wrap: wrap;
+    }
+    .ghost-btn {
+      border: none;
+      background: transparent;
+      color: var(--tg-text-muted);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 3px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+    .ghost-btn:hover:not(:disabled) {
+      background: var(--tg-surface-muted);
+      color: var(--tg-text);
+    }
+    .ghost-btn-done:hover:not(:disabled) {
+      background: var(--tg-primary-soft);
+      color: var(--tg-primary-ink);
+    }
+    .ghost-btn-danger:hover:not(:disabled) {
+      background: var(--tg-danger-soft);
+      color: var(--tg-danger);
+    }
+    .ghost-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* Inputs & Buttons */
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .field-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--tg-text-secondary);
+    }
+    .input,
+    .textarea {
+      width: 100%;
+      padding: 8px 11px;
+      border: 1px solid var(--tg-border-strong);
+      border-radius: var(--radius-md);
+      font-size: 14px;
+      font-family: inherit;
+      background: var(--tg-canvas);
+      color: var(--tg-text);
+      outline: none;
+      transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .textarea {
+      min-height: 76px;
+      resize: vertical;
+      line-height: 1.5;
+    }
+    .input:focus,
+    .textarea:focus {
+      background: var(--tg-surface);
+      border-color: var(--tg-primary);
+      box-shadow: 0 0 0 3px rgba(47, 168, 82, 0.14);
+    }
+
+    .btn {
+      padding: 7px 14px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--tg-border-strong);
+      background: var(--tg-surface);
+      color: var(--tg-text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s ease, transform 0.08s ease;
+    }
+    .btn:hover:not(:disabled) { background: var(--tg-surface-muted); }
+    .btn:active:not(:disabled) { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--tg-primary);
+      border-color: transparent;
+      color: #ffffff;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--tg-primary-hover); }
+    .btn-danger {
+      background: var(--tg-danger-soft);
+      border-color: transparent;
+      color: var(--tg-danger);
+    }
+    .btn-sm {
+      padding: 5px 11px;
+      font-size: 12.5px;
+    }
+
+    /* Filter Chips & Toolbar */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .chip-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .chip {
+      border: 1px solid transparent;
+      background: var(--tg-surface);
+      color: var(--tg-text-secondary);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 4px 11px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+    }
+    .chip:hover { background: var(--tg-surface-muted); }
+    .chip-active {
+      background: var(--tg-primary-soft);
+      color: var(--tg-primary-ink);
+      border-color: rgba(47, 168, 82, 0.28);
+    }
+    .count-text {
+      font-size: 12px;
+      color: var(--tg-text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Pagination Bar */
+    .pager {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 6px 0;
+    }
+    .pager-info {
+      font-size: 12.5px;
+      color: var(--tg-text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Banners */
+    .banner {
+      padding: 9px 13px;
+      border-radius: var(--radius-md);
+      font-size: 13px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .banner-err {
+      background: var(--tg-danger-soft);
+      color: var(--tg-danger);
+    }
+    .banner-ok {
+      background: var(--tg-primary-soft);
+      color: var(--tg-primary-ink);
+    }
+
+    .edit-box {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .edit-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+    }
+    .empty-state {
+      text-align: center;
+      padding: 36px 16px;
+      color: var(--tg-text-muted);
+      font-size: 13.5px;
+    }
+    .account-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--tg-border);
+      font-size: 13.5px;
+    }
+    .account-row:last-of-type { border-bottom: none; }
+    .account-k { color: var(--tg-text-secondary); }
+    .account-v { font-weight: 600; }
+  </style>
+  <script type="module" src="./client.mjs"></script>
 </head>
-
 <body>
-  <div class="app" ></div>
-
-  <script type="module" src="./client.mjs" ></script>
-
+  <div id="app" style="padding:24px;text-align:center;color:#526859;font-size:14px;">正在打开 Timegrass...</div>
 </body>
-
 </html>

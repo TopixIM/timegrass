@@ -6,13 +6,18 @@
     :default $ {} (:description "||Browser client bundle") (:init-fn 'app.client/main!) (:reload-fn 'app.client/reload!) (:target :browser)
       :modules $ []
       :type-slots $ {} $ :dispatch-op 'app.schema/Op
+    :http $ {} (:init-fn 'app.wasi.http/handle-request) (:mode :native) (:reload-fn 'app.wasi.http/reload!)
+      :feature-policy $ {} $ :dynamic :error
+      :modules $ []
     :server $ {} (:description "||Realtime server") (:init-fn 'app.server/main!) (:reload-fn 'app.server/reload!) (:target :native)
       :modules $ []
       :type-slots $ {} $ :dispatch-op 'app.schema/Op
     :wasi-host $ {} (:init-fn 'app.wasi-host/main!) (:reload-fn 'app.wasi-host/reload!) (:target :native)
       :modules $ []
-    :wasi-server $ {} (:init-fn 'app.wasi-server/main!) (:reload-fn 'app.wasi-server/reload!) (:target :wasm)
+    :web $ {} (:init-fn 'app.wasi.web/main!) (:mode :js) (:reload-fn 'app.wasi.web/reload!)
+      :feature-policy $ {} $ :dynamic :error
       :modules $ []
+      :type-slots $ {} $ :dispatch-op 'app.wasi.web-types/WebOp
   :files $ {}
     'app.client $ %{} 'FileEntry
       :defs $ {}
@@ -10032,323 +10037,2868 @@
           cumulo-reel.core :as reel
           cumulo-reel.realtime :as cr
           recollect.edn-diff :as diff
-    'app.wasi-server $ %{} 'FileEntry
+    'app.wasi.config $ %{} 'FileEntry
       :defs $ {}
-        '*client-states $ %{} 'CodeEntry (:doc "|Per-session synchronization state map.")
-          :code $ quote $ defref *client-states
-            assert-type ({}) (Map Number ClientSyncState)
-          :schema $ quote $ Ref (Map Number ClientSyncState)
-        '*reel $ %{} 'CodeEntry (:doc "|Closed typed Cumulo reel state.")
-          :code $ quote $ defref *reel
-            assert-type
-              reel/init-typed-reel $ model/empty-db
-              reel/TypedReelState model/TimegrassDb model/WireOp Number String
-          :schema $ quote $ Ref (reel/TypedReelState model/TimegrassDb model/WireOp Number String)
-        '*sync-revision $ %{} 'CodeEntry (:doc "|Monotonic server projection revision counter.")
-          :code $ quote $ defref *sync-revision 0
-          :schema $ quote $ Ref Number
-        'ClientSyncState $ %{} 'CodeEntry
-          :doc "|Per-client revision and ACK sync state for Timegrass WASI component."
-          :code $ quote $ defstruct ClientSyncState (:status Tag) (:needs-snapshot? Bool) (:acked-rev Number) (:sent-rev Number)
-            :acked-store $ Option recollect.edn-diff/TwigVal
-            :sent-store $ Option recollect.edn-diff/TwigVal
+        'AppConfig $ %{} 'CodeEntry
+          :code $ quote $ defstruct AppConfig (:unionid-token String) (:jwt-secret Buffer) (:session-key Buffer) (:cookie-name String)
+            :invite-code $ Option String
+            :dev-mode Bool
           :schema $ quote StructDef
-        'SyncAcc $ %{} 'CodeEntry
-          :doc "|Pure accumulator collecting updated client sync states and outbound frames."
-          :code $ quote $ defstruct SyncAcc
-            :states $ Map Number app.wasi-server/ClientSyncState
-            :frames $ List rt/OutboundFrame
-          :schema $ quote StructDef
-        'export-snapshot $ %{} 'CodeEntry
-          :doc "|Serialize persisted Timegrass database to storage.cirru Cirru EDN."
-          :code $ quote $ defwasm-export export-snapshot ()
-            model/fmt-db-snapshot $ :db @*reel
-          :schema $ quote $ Fn (-> String) (:features :state)
-        'handle-sync-ack! $ %{} 'CodeEntry
-          :doc "|Promote acknowledged projection baseline and flush any newer dirty revision."
-          :code $ quote $ defn handle-sync-ack! (sid ack-rev now-ms)
+        'build-app-config $ %{} 'CodeEntry
+          :code $ quote $ defn build-app-config (app-env unionid-tok jwt-sec session-key-raw invite-code)
+            fn-type $ Fn (Option String) (Option String) (Option String) (Option String) (Option String)
+              -> $ Result AppConfig String
             let
-                states @*client-states
-              match (&map:get states sid)
-                (:none) ([])
-                (:some cs)
-                  if
-                    not= ack-rev $ :sent-rev cs
-                    []
-                    let
-                        promoted-store $ match (:sent-store cs)
-                          (:some s) (Some s)
-                          (:none) (:acked-store cs)
-                        next-cs $ ClientSyncState :status (:status cs) :needs-snapshot? false :acked-rev ack-rev :sent-rev (:sent-rev cs) :acked-store promoted-store :sent-store None
-                      reset! *client-states $ assoc states sid next-cs
-                      if (&> @*sync-revision ack-rev) (sync-one-session! sid now-ms) ([])
-          :schema $ quote $ Fn Number Number Number
-            -> $ List rt/OutboundFrame
-            :features :state
-        'init-state $ %{} 'CodeEntry
-          :doc "|Initialize or restore Timegrass server state from storage.cirru Cirru EDN."
-          :code $ quote $ defwasm-export init-state (snapshot-edn)
-            match (model/parse-db-snapshot snapshot-edn)
-              (:err msg)
-                Result :err $ rt/EngineError :invalid-snapshot msg
-              (:ok next-db)
-                do
-                  reset! *reel $ assert-type (reel/init-typed-reel next-db) (reel/TypedReelState model/TimegrassDb model/WireOp Number String)
-                  reset! *sync-revision 0
-                  reset! *client-states $ {}
-                  Result :ok &unit
-          :schema $ quote $ Fn String
-            -> $ Result Unit rt/EngineError
-            :features :state
-        'initial-client-sync $ %{} 'CodeEntry
-          :doc "|Initialize newly connected client in active snapshot-pending state."
-          :code $ quote $ defn initial-client-sync ()
-            ClientSyncState :status :active :needs-snapshot? true :acked-rev 0 :sent-rev 0 :acked-store None :sent-store None
-          :schema $ quote $ Fn (-> ClientSyncState)
-        'main! $ %{} 'CodeEntry
-          :doc "|Entry stub for native calcit check/test compatibility."
-          :code $ quote $ defn main! () &unit
-          :schema $ quote $ Fn (-> Unit)
-        'on-connect $ %{} 'CodeEntry (:doc "|Handle newly connected WebSocket session sid.")
-          :code $ quote $ defwasm-export on-connect (sid now-ms)
-            let
-                sid-num $ &+ sid 0
-                now-num $ &+ now-ms 0
-                r @*reel
-                outcome $ model/apply-connect (:db r) sid-num
-                next-reel $ reel/TypedReelState :base (:base r) :db (:db outcome) :records (:records r) :merged? $ :merged? r
-              reset! *reel next-reel
-              reset! *client-states $ assoc @*client-states sid-num $ initial-client-sync
-              let
-                  frames $ sync-all-sessions! now-num
-                Result :ok $ rt/StepResult :frames frames :dirty false :reel-length $ rt/to-u32
-                  &list:count $ :records next-reel
-          :schema $ quote $ Fn UInt32 UInt64
-            -> $ Result rt/StepResult rt/EngineError
-            :features :state
-        'on-disconnect $ %{} 'CodeEntry
-          :doc "|Handle WebSocket disconnect and notify interested sessions."
-          :code $ quote $ defwasm-export on-disconnect (sid now-ms)
-            let
-                sid-num $ &+ sid 0
-                now-num $ &+ now-ms 0
-                r @*reel
-                outcome $ model/apply-disconnect (:db r) sid-num
-                next-reel $ reel/TypedReelState :base (:base r) :db (:db outcome) :records (:records r) :merged? $ :merged? r
-              reset! *reel next-reel
-              swap! *client-states dissoc sid-num
-              let
-                  frames $ sync-all-sessions! now-num
-                Result :ok $ rt/StepResult :frames frames :dirty false :reel-length $ rt/to-u32
-                  &list:count $ :records next-reel
-          :schema $ quote $ Fn UInt32 UInt64
-            -> $ Result rt/StepResult rt/EngineError
-            :features :state
-        'on-message $ %{} 'CodeEntry
-          :doc "|Handle Timegrass ClientMessage sync control and business operations."
-          :code $ quote $ defwasm-export on-message (sid payload op-id now-ms)
-            let
-                sid-num $ &+ sid 0
-                now-num $ &+ now-ms 0
-              match (model/parse-client-msg payload)
-                (:err msg)
-                  Result :err $ rt/classify-wire-error msg
-                (:ok cmsg)
-                  match cmsg
-                    (:sync/heartbeat _rev)
-                      let
-                          pong $ rt/OutboundFrame :sid sid :payload "|:: :effect/pong"
-                          r @*reel
-                        Result :ok $ rt/StepResult :frames ([] pong) :dirty false :reel-length $ rt/to-u32
-                          &list:count $ :records r
-                    (:sync/idle _rev)
-                      let
-                          states @*client-states
-                          cs $ .unwrap-or (&map:get states sid-num) (initial-client-sync)
-                          next-cs $ ClientSyncState :status :idle :needs-snapshot? (:needs-snapshot? cs) :acked-rev (:acked-rev cs) :sent-rev (:sent-rev cs) :acked-store (:acked-store cs) :sent-store $ :sent-store cs
-                          r @*reel
-                        reset! *client-states $ assoc states sid-num next-cs
-                        Result :ok $ rt/StepResult :frames ([]) :dirty false :reel-length $ rt/to-u32
-                          &list:count $ :records r
-                    (:sync/active _rev)
-                      let
-                          states @*client-states
-                          cs $ .unwrap-or (&map:get states sid-num) (initial-client-sync)
-                          next-cs $ ClientSyncState :status :active :needs-snapshot? (:needs-snapshot? cs) :acked-rev (:acked-rev cs) :sent-rev (:sent-rev cs) :acked-store (:acked-store cs) :sent-store $ :sent-store cs
-                          r @*reel
-                        reset! *client-states $ assoc states sid-num next-cs
-                        let
-                            frames $ if (:needs-snapshot? next-cs) (sync-one-session! sid-num now-num) ([])
-                          Result :ok $ rt/StepResult :frames frames :dirty false :reel-length $ rt/to-u32
-                            &list:count $ :records r
-                    (:sync/resume _rev)
-                      let
-                          states @*client-states
-                          cs $ .unwrap-or (&map:get states sid-num) (initial-client-sync)
-                          next-cs $ ClientSyncState :status :active :needs-snapshot? true :acked-rev (:acked-rev cs) :sent-rev (:sent-rev cs) :acked-store (:acked-store cs) :sent-store $ :sent-store cs
-                          r @*reel
-                        reset! *client-states $ assoc states sid-num next-cs
-                        let
-                            frames $ sync-one-session! sid-num now-num
-                          Result :ok $ rt/StepResult :frames frames :dirty false :reel-length $ rt/to-u32
-                            &list:count $ :records r
-                    (:sync/ack ack-rev)
-                      let
-                          frames $ handle-sync-ack! sid-num ack-rev now-num
-                          r @*reel
-                        Result :ok $ rt/StepResult :frames frames :dirty false :reel-length $ rt/to-u32
-                          &list:count $ :records r
-                    (:ping)
-                      let
-                          pong $ rt/OutboundFrame :sid sid :payload "|:: :effect/pong"
-                          r @*reel
-                        Result :ok $ rt/StepResult :frames ([] pong) :dirty false :reel-length $ rt/to-u32
-                          &list:count $ :records r
-                    (:dispatch action)
-                      let
-                          prev-reel @*reel
-                          dirty $ model/reel-op-mutates-db? (:db prev-reel) action sid-num
-                          next-reel $ reel/reel-reducer-pure prev-reel model/apply-wire-op-db action sid-num op-id now-num true
-                        reset! *reel next-reel
-                        let
-                            frames $ sync-all-sessions! now-num
-                          Result :ok $ rt/StepResult :frames frames :dirty dirty :reel-length $ rt/to-u32
-                            &list:count $ :records next-reel
-          :schema $ quote $ Fn UInt32 String String UInt64
-            -> $ Result rt/StepResult rt/EngineError
-            :features :state
-          :tests $ [] $ %{} 'TestEntry (:name |realtime-sync-ack-and-task-lifecycle)
-            :code $ quote $ do (init-state |)
-              let
-                  c1 $ .unwrap $ on-connect (rt/to-u32 1) (rt/to-u64 1700000000000)
-                  f1 $ &list:nth (:frames c1) 0
-                assert= 1 $ &list:count $ :frames c1
-                assert= true $ &>=
-                  &str:find-index (:payload f1) "|:: :snapshot 1"
-                  , 0
-              let
-                  a1 $ .unwrap $ on-message (rt/to-u32 1) "|:: :sync/ack 1" |op-ack (rt/to-u64 1700000000100)
-                  hb $ .unwrap $ on-message (rt/to-u32 1) "|:: :sync/heartbeat 1" |op-hb (rt/to-u64 1700000000200)
-                assert= 0 $ &list:count $ :frames a1
-                assert= "|:: :effect/pong" $ :payload $ &list:nth (:frames hb) 0
-              let
-                  r2 $ .unwrap $ on-message (rt/to-u32 1) "|:: :dispatch $ :: :user/sign-up $ [] |wasi-user |pw123" |op-2 (rt/to-u64 1700000000300)
-                  f2 $ &list:nth (:frames r2) 0
-                assert= true $ :dirty r2
-                assert= 1 $ &list:count $ :frames r2
-                assert= true $ &>=
-                  &str:find-index (:payload f2) "|:: :patch 1 2"
-                  , 0
-              let
-                  r3 $ .unwrap $ on-message (rt/to-u32 1) "|:: :dispatch $ :: :task/create-working |ShipWasi" |op-3 (rt/to-u64 1700000000400)
-                  snap $ export-snapshot
-                assert= true $ :dirty r3
-                assert= true $ &>= (&str:find-index snap |ShipWasi) 0
-              init-state |
-            :tags $ #{} :wasi-server
-        'reload! $ %{} 'CodeEntry (:doc "|Reload hook stub.")
-          :code $ quote $ defn reload! () &unit
-          :schema $ quote $ Fn (-> Unit)
-        'sync-all-sessions! $ %{} 'CodeEntry
-          :doc "|Advance revision and compute outbound snapshot/patch frames for active sessions."
-          :code $ quote $ defn sync-all-sessions! (now-ms)
-            let
-                rev $ &+ @*sync-revision 1
-                _ $ reset! *sync-revision rev
-                r @*reel
-                db $ :db r
-                rlen $ &list:count $ :records r
-                states @*client-states
-                init-acc $ SyncAcc :states ({}) :frames $ []
-                next-acc $ &map:fold-kv (:sessions db) init-acc $ fn (acc sid _sess)
-                  let
-                      cs $ .unwrap-or (&map:get states sid) (initial-client-sync)
-                      step $ sync-client-step sid cs db rlen rev now-ms
-                      next-cs $ .unwrap-or
-                        &map:get (:states step) sid
-                        , cs
-                      merged-states $ assoc (:states acc) sid next-cs
-                      merged-frames $ if
-                        &=
-                          &list:count $ :frames step
-                          , 0
-                        :frames acc
-                        append (:frames acc)
-                          &list:nth (:frames step) 0
-                    SyncAcc :states merged-states :frames merged-frames
-              reset! *client-states $ :states next-acc
-              :frames next-acc
-          :schema $ quote $ Fn Number
-            -> $ List rt/OutboundFrame
-            :features :state
-        'sync-client-step $ %{} 'CodeEntry
-          :doc "|Compute :snapshot or :patch frame for one session."
-          :code $ quote $ defn sync-client-step (sid cs db rlen rev now-ms)
-            if
-              not= (:status cs) :active
-              SyncAcc :states
-                assoc ({}) sid cs
-                , :frames $ []
-              let
-                  next-view $ model/project-client-twig db
-                    let
-                        s? $ &map:get (:sessions db) sid
-                      .unwrap-or s? $ model/empty-session sid
-                    , rlen now-ms
-                if
-                  or (:needs-snapshot? cs)
-                    .none? $ :acked-store cs
-                  let
-                      payload $ model/format-snapshot-frame rev next-view
-                      next-cs $ ClientSyncState :status (:status cs) :needs-snapshot? false :acked-rev (:acked-rev cs) :sent-rev rev :acked-store (:acked-store cs) :sent-store $ Some next-view
-                      f $ rt/OutboundFrame :sid (rt/to-u32 sid) :payload payload
-                    SyncAcc :states
-                      assoc ({}) sid next-cs
-                      , :frames $ [] f
-                  let
-                      prev-view $ .unwrap $ :acked-store cs
-                      changes $ edn-diff/diff-twig-val prev-view next-view
+                dev? $ dev-env? app-env
+              let?
+                  resolved-unid $ resolve-secret unionid-tok dev? |timegrass-dev-unionid-token-2026 |UNIONID_AUTH_TOKEN
+                  resolved-jwt-str $ resolve-secret jwt-sec dev? |timegrass-dev-jwt-hs256-secret-key-2026! |APP_JWT_SECRET
+                  jwt-buf $ let
+                      b $ .to-utf8-bytes resolved-jwt-str
                     if
-                      &= 0 $ &list:count changes
-                      SyncAcc :states
-                        assoc ({}) sid cs
-                        , :frames $ []
-                      if
-                        &> (&list:count changes) 64
-                        let
-                            payload $ model/format-snapshot-frame rev next-view
-                            next-cs $ ClientSyncState :status (:status cs) :needs-snapshot? false :acked-rev (:acked-rev cs) :sent-rev rev :acked-store (:acked-store cs) :sent-store $ Some next-view
-                            f $ rt/OutboundFrame :sid (rt/to-u32 sid) :payload payload
-                          SyncAcc :states
-                            assoc ({}) sid next-cs
-                            , :frames $ [] f
-                        let
-                            payload $ model/format-patch-frame (:acked-rev cs) rev changes
-                            next-cs $ ClientSyncState :status (:status cs) :needs-snapshot? false :acked-rev (:acked-rev cs) :sent-rev rev :acked-store (:acked-store cs) :sent-store $ Some next-view
-                            f $ rt/OutboundFrame :sid (rt/to-u32 sid) :payload payload
-                          SyncAcc :states
-                            assoc ({}) sid next-cs
-                            , :frames $ [] f
-          :schema $ quote $ Fn Number ClientSyncState model/TimegrassDb Number Number Number (-> SyncAcc)
-        'sync-one-session! $ %{} 'CodeEntry
-          :doc "|Emit immediate snapshot or patch frame for a single session."
-          :code $ quote $ defn sync-one-session! (sid now-ms)
+                      < (.len b) 32
+                      Result :err "|APP_JWT_SECRET must be at least 32 UTF-8 bytes for HS256"
+                      Result :ok b
+                  resolved-session-raw $ resolve-secret session-key-raw dev? |0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef |APP_SESSION_KEY
+                  session-buf $ parse-session-key resolved-session-raw
+                Result :ok $ AppConfig :unionid-token resolved-unid :jwt-secret jwt-buf :session-key session-buf :cookie-name |timegrass_session :invite-code (non-empty-opt invite-code) :dev-mode dev?
+          :tests $ [] $ %{} 'TestEntry (:name |config-fail-closed-and-key-formats)
+            :code $ quote $ do
+              assert= true $ .err? $ app.wasi.config/build-app-config None None None None None
+              assert= true $ .err? $ app.wasi.config/build-app-config (Some |dev) None None (Some |short-key) None
+              match
+                app.wasi.config/build-app-config (Some |dev) None None None None
+                (:err msg) (raise msg)
+                (:ok cfg)
+                  do
+                    assert= true $ :dev-mode cfg
+                    assert= |timegrass_session $ :cookie-name cfg
+                    assert= 32 $ .len $ :session-key cfg
+                    assert= None $ :invite-code cfg
+              match
+                app.wasi.config/build-app-config (Some |prod) (Some |unid-tok) (Some |0123456789abcdef0123456789abcdef) (Some |0123456789abcdef0123456789abcdef) (Some |secret-invite)
+                (:err msg) (raise msg)
+                (:ok cfg)
+                  do
+                    assert= false $ :dev-mode cfg
+                    assert= 32 $ .len $ :session-key cfg
+                    assert= (Some |secret-invite) (:invite-code cfg)
+            :tags $ #{} :pure
+        'dev-env? $ %{} 'CodeEntry $ :code
+          quote $ defn dev-env? (env-opt)
+            fn-type $ Fn (Option String) (-> Bool)
+            match (non-empty-opt env-opt)
+              (:none) false
+              (:some s)
+                or (= s |dev) (= s |development) (= s |test)
+        'load-app-config $ %{} 'CodeEntry $ :code
+          quote $ defn load-app-config ()
+            fn-type $ Fn
+              -> $ Result AppConfig String
+              :features :env :io
             let
-                rev $ &+ @*sync-revision 1
-                _ $ reset! *sync-revision rev
-                r @*reel
-                db $ :db r
-                rlen $ &list:count $ :records r
-                states @*client-states
-                cs $ .unwrap-or (&map:get states sid) (initial-client-sync)
-                step $ sync-client-step sid cs db rlen rev now-ms
-                next-cs $ .unwrap-or
-                  &map:get (:states step) sid
-                  , cs
-              reset! *client-states $ assoc states sid next-cs
-              :frames step
-          :schema $ quote $ Fn Number Number
-            -> $ List rt/OutboundFrame
-            :features :state
+                session-key-env $ match
+                  non-empty-opt $ get-env |APP_SESSION_KEY
+                  (:some v) (Some v)
+                  (:none) (get-env |APP_COOKIE_KEY_HEX)
+              build-app-config (get-env |APP_ENV) (get-env |UNIONID_AUTH_TOKEN) (get-env |APP_JWT_SECRET) session-key-env $ get-env |APP_INVITE_CODE
+        'non-empty-opt $ %{} 'CodeEntry $ :code
+          quote $ defn non-empty-opt (opt)
+            fn-type $ Fn (Option String)
+              -> $ Option String
+            match opt
+              (:none) None
+              (:some s)
+                let
+                    t $ .trim s "| "
+                  if (.empty? t) None $ Some t
+        'parse-session-key $ %{} 'CodeEntry $ :code
+          quote $ defn parse-session-key (raw)
+            fn-type $ Fn String $ -> (Result Buffer String)
+            if
+              = (.len raw) 64
+              match (hex->buffer raw)
+                (:ok buf)
+                  if
+                    = (.len buf) 32
+                    Result :ok buf
+                    Result :err "|APP_SESSION_KEY decoded hex length must be 32 bytes"
+                (:err _)
+                  Result :err "|APP_SESSION_KEY (64 chars) is not valid hexadecimal"
+              let
+                  raw-buf $ .to-utf8-bytes raw
+                if
+                  = (.len raw-buf) 32
+                  Result :ok raw-buf
+                  Result :err "|APP_SESSION_KEY must be 64 hex characters or 32 UTF-8 bytes"
+        'resolve-secret $ %{} 'CodeEntry $ :code
+          quote $ defn resolve-secret (opt dev? dev-fallback env-name)
+            fn-type $ Fn (Option String) Bool String String $ -> (Result String String)
+            match (non-empty-opt opt)
+              (:some val) (Result :ok val)
+              (:none)
+                if dev? (Result :ok dev-fallback)
+                  Result :err $ str "|missing required secret environment variable " env-name "| (set APP_ENV=dev to allow local development defaults)"
       :ns $ %{} 'NsEntry $ :code
-        quote $ ns app.wasi-server $ :require (app.wasi-model :as model) (cumulo-reel.core :as reel) (recollect.edn-diff :as edn-diff) (wss.realtime :as rt)
+        quote $ ns app.wasi.config $ :require
+          calcit.web.auth :refer $ hex->buffer
+    'app.wasi.db $ %{} 'FileEntry
+      :defs $ {}
+        'db-create-note $ %{} 'CodeEntry $ :code
+          quote $ defn db-create-note (backend req-id owner text now-ms)
+            fn-type $ Fn UnidBackend String String String Number
+              -> $ Result NoteRecord UnidError
+              :features :io
+            let?
+                nid $ db-next-id-from-query backend (str req-id |-next-nid) "|from notes\naggregate { max_id = max id }"
+              let
+                  note $ NoteRecord :id nid :legacy-id | :owner-username owner :text text :created-at-ms now-ms :updated-at-ms now-ms
+                  q $ with-param
+                    query-request (str req-id |-ins-note) "|insert notes $note\nreturning"
+                    , |note $ encode-note-row note
+                let?
+                    resp $ execute-backend backend q
+                  match
+                    .first $ :rows resp
+                    (:none)
+                      Result :err $ decode-err "|insert notes returned no rows"
+                    (:some row)
+                      match (decode-note-row row)
+                        (:err msg)
+                          Result :err $ decode-err msg
+                        (:ok saved) (Result :ok saved)
+        'db-create-task $ %{} 'CodeEntry $ :code
+          quote $ defn db-create-task (backend req-id owner text detail pending now-ms)
+            fn-type $ Fn UnidBackend String String String String Bool Number
+              -> $ Result TaskRecord UnidError
+              :features :io
+            let?
+                tid $ db-next-id-from-query backend (str req-id |-next-tid) "|from tasks\naggregate { max_id = max id }"
+              let
+                  task $ TaskRecord :id tid :legacy-id | :owner-username owner :status |working :text text :detail detail :pending pending :created-at-ms now-ms :touched-at-ms now-ms :finished-at-ms 0 :archived-at-ms 0
+                  q $ with-param
+                    query-request (str req-id |-ins-task) "|insert tasks $task\nreturning"
+                    , |task $ encode-task-row task
+                let?
+                    resp $ execute-backend backend q
+                  match
+                    .first $ :rows resp
+                    (:none)
+                      Result :err $ decode-err "|insert tasks returned no rows"
+                    (:some row)
+                      match (decode-task-row row)
+                        (:err msg)
+                          Result :err $ decode-err msg
+                        (:ok saved) (Result :ok saved)
+        'db-delete-note $ %{} 'CodeEntry $ :code
+          quote $ defn db-delete-note (backend req-id id owner)
+            fn-type $ Fn UnidBackend String Number String
+              -> $ Result Bool UnidError
+              :features :io
+            let
+                q $ with-params
+                  query-request (str req-id |-del-note) "|delete notes\nfilter id == $id && owner_username == $owner\nreturning"
+                  {}
+                    |id $ unid-int id
+                    |owner $ unid-text owner
+              let?
+                  resp $ execute-backend backend q
+                Result :ok $ >
+                  .len $ :rows resp
+                  , 0
+        'db-delete-task $ %{} 'CodeEntry $ :code
+          quote $ defn db-delete-task (backend req-id id owner)
+            fn-type $ Fn UnidBackend String Number String
+              -> $ Result Bool UnidError
+              :features :io
+            let
+                q $ with-params
+                  query-request (str req-id |-del-task) "|delete tasks\nfilter id == $id && owner_username == $owner\nreturning"
+                  {}
+                    |id $ unid-int id
+                    |owner $ unid-text owner
+              let?
+                  resp $ execute-backend backend q
+                Result :ok $ >
+                  .len $ :rows resp
+                  , 0
+        'db-find-owner-task $ %{} 'CodeEntry $ :code
+          quote $ defn db-find-owner-task (backend req-id id owner)
+            fn-type $ Fn UnidBackend String Number String
+              -> $ Result (Option TaskRecord) UnidError
+              :features :io
+            let
+                q $ with-params
+                  query-request (str req-id |-find-task) "|from tasks\nfilter id == $id && owner_username == $owner\ntake 1"
+                  {}
+                    |id $ unid-int id
+                    |owner $ unid-text owner
+              let?
+                  resp $ execute-backend backend q
+                match
+                  .first $ :rows resp
+                  (:none) (Result :ok None)
+                  (:some row)
+                    match (decode-task-row row)
+                      (:err msg)
+                        Result :err $ decode-err msg
+                      (:ok t)
+                        Result :ok $ Some t
+        'db-find-user-by-username $ %{} 'CodeEntry $ :code
+          quote $ defn db-find-user-by-username (backend req-id username)
+            fn-type $ Fn UnidBackend String String
+              -> $ Result (Option UserRecord) UnidError
+              :features :io
+            let
+                q $ with-param
+                  query-request (str req-id |-find-user) "|from users\nfilter username == $username\ntake 1"
+                  , |username $ unid-text username
+              let?
+                  resp $ execute-backend backend q
+                match
+                  .first $ :rows resp
+                  (:none) (Result :ok None)
+                  (:some row)
+                    match (decode-user-row row)
+                      (:err msg)
+                        Result :err $ decode-err msg
+                      (:ok u)
+                        Result :ok $ Some u
+        'db-health $ %{} 'CodeEntry $ :code
+          quote $ defn db-health (backend)
+            fn-type $ Fn UnidBackend
+              -> $ Result HealthStatus UnidError
+              :features :io
+            health-backend backend
+        'db-insert-user $ %{} 'CodeEntry $ :code
+          quote $ defn db-insert-user (backend req-id username nickname password-hash now-ms)
+            fn-type $ Fn UnidBackend String String String String Number
+              -> $ Result UserRecord UnidError
+              :features :io
+            let?
+                uid $ db-next-id-from-query backend (str req-id |-next-uid) "|from users\naggregate { max_id = max id }"
+              let
+                  user $ UserRecord :id uid :username username :nickname nickname :password-hash password-hash :created-at-ms now-ms
+                  q $ with-param
+                    query-request (str req-id |-ins-user) "|insert users $user\nreturning"
+                    , |user $ encode-user-row user
+                let?
+                    resp $ execute-backend backend q
+                  match
+                    .first $ :rows resp
+                    (:none)
+                      Result :err $ decode-err "|insert users returned no rows"
+                    (:some row)
+                      match (decode-user-row row)
+                        (:err msg)
+                          Result :err $ decode-err msg
+                        (:ok saved-user) (Result :ok saved-user)
+        'db-list-active-tasks $ %{} 'CodeEntry $ :code
+          quote $ defn db-list-active-tasks (backend req-id owner)
+            fn-type $ Fn UnidBackend String String
+              -> $ Result (List TaskRecord) UnidError
+              :features :io
+            let
+                q $ with-param
+                  query-request (str req-id |-list-active-tasks) "|from tasks\nfilter owner_username == $owner && status != \"finished\"\nsort -touched_at_ms"
+                  , |owner $ unid-text owner
+              let?
+                  resp $ execute-backend backend q
+                let
+                    rows $ :rows resp
+                  decode-task-rows-loop rows 0 (.len rows) ([])
+        'db-list-finished-tasks $ %{} 'CodeEntry $ :code
+          quote $ defn db-list-finished-tasks (backend req-id owner)
+            fn-type $ Fn UnidBackend String String
+              -> $ Result (List TaskRecord) UnidError
+              :features :io
+            let
+                q $ with-param
+                  query-request (str req-id |-list-finished-tasks) "|from tasks\nfilter owner_username == $owner && status == \"finished\"\nsort -finished_at_ms"
+                  , |owner $ unid-text owner
+              let?
+                  resp $ execute-backend backend q
+                let
+                    rows $ :rows resp
+                  decode-task-rows-loop rows 0 (.len rows) ([])
+        'db-list-notes $ %{} 'CodeEntry $ :code
+          quote $ defn db-list-notes (backend req-id owner)
+            fn-type $ Fn UnidBackend String String
+              -> $ Result (List NoteRecord) UnidError
+              :features :io
+            let
+                q $ with-param
+                  query-request (str req-id |-list-notes) "|from notes\nfilter owner_username == $owner\nsort -updated_at_ms"
+                  , |owner $ unid-text owner
+              let?
+                  resp $ execute-backend backend q
+                let
+                    rows $ :rows resp
+                  decode-note-rows-loop rows 0 (.len rows) ([])
+        'db-next-id-from-query $ %{} 'CodeEntry $ :code
+          quote $ defn db-next-id-from-query (backend req-id query-src)
+            fn-type $ Fn UnidBackend String String
+              -> $ Result Number UnidError
+              :features :io
+            let
+                q $ query-request req-id query-src
+              let?
+                  resp $ execute-backend backend q
+                match
+                  .first $ :rows resp
+                  (:none) (Result :ok 1)
+                  (:some row)
+                    match (decode-opt-int-col row |max_id)
+                      (:err msg)
+                        Result :err $ decode-err msg
+                      (:ok max-opt)
+                        match max-opt
+                          (:none) (Result :ok 1)
+                          (:some max-val)
+                            Result :ok $ + max-val 1
+        'db-update-note $ %{} 'CodeEntry $ :code
+          quote $ defn db-update-note (backend req-id id owner text updated-at-ms)
+            fn-type $ Fn UnidBackend String Number String String Number
+              -> $ Result (Option NoteRecord) UnidError
+              :features :io
+            let
+                q $ with-params
+                  query-request (str req-id |-upd-note) "|update notes\nfilter id == $id && owner_username == $owner\nset text = $text\nset updated_at_ms = $updated_at_ms\nreturning"
+                  {}
+                    |id $ unid-int id
+                    |owner $ unid-text owner
+                    |text $ unid-text text
+                    |updated_at_ms $ unid-int updated-at-ms
+              let?
+                  resp $ execute-backend backend q
+                match
+                  .first $ :rows resp
+                  (:none) (Result :ok None)
+                  (:some row)
+                    match (decode-note-row row)
+                      (:err msg)
+                        Result :err $ decode-err msg
+                      (:ok updated)
+                        Result :ok $ Some updated
+        'db-update-task $ %{} 'CodeEntry $ :code
+          quote $ defn db-update-task
+            backend req-id id owner status text detail pending touched-at-ms finished-at-ms archived-at-ms
+            fn-type $ Fn UnidBackend String Number String String String String Bool Number Number Number
+              -> $ Result (Option TaskRecord) UnidError
+              :features :io
+            let
+                q $ with-params
+                  query-request (str req-id |-upd-task) "|update tasks\nfilter id == $id && owner_username == $owner\nset status = $status\nset text = $text\nset detail = $detail\nset pending = $pending\nset touched_at_ms = $touched_at_ms\nset finished_at_ms = $finished_at_ms\nset archived_at_ms = $archived_at_ms\nreturning"
+                  {}
+                    |id $ unid-int id
+                    |owner $ unid-text owner
+                    |status $ unid-text status
+                    |text $ unid-text text
+                    |detail $ unid-text detail
+                    |pending $ unid-bool pending
+                    |touched_at_ms $ unid-int touched-at-ms
+                    |finished_at_ms $ unid-int finished-at-ms
+                    |archived_at_ms $ unid-int archived-at-ms
+              let?
+                  resp $ execute-backend backend q
+                match
+                  .first $ :rows resp
+                  (:none) (Result :ok None)
+                  (:some row)
+                    match (decode-task-row row)
+                      (:err msg)
+                        Result :err $ decode-err msg
+                      (:ok updated)
+                        Result :ok $ Some updated
+        'decode-err $ %{} 'CodeEntry $ :code
+          quote $ defn decode-err (msg)
+            fn-type $ Fn String $ -> UnidError
+            unid-error |E_DECODE msg
+        'decode-note-rows-loop $ %{} 'CodeEntry $ :code
+          quote $ defn decode-note-rows-loop (rows i n acc)
+            fn-type $ Fn
+              List $ Map String UnidValue
+              , Number Number (List NoteRecord)
+                -> $ Result (List NoteRecord) UnidError
+            if (>= i n) (Result :ok acc)
+              match (.get rows i)
+                (:none) (Result :ok acc)
+                (:some row)
+                  match (decode-note-row row)
+                    (:err msg)
+                      Result :err $ decode-err msg
+                    (:ok note)
+                      recur rows (+ i 1) n $ .append acc note
+        'decode-task-rows-loop $ %{} 'CodeEntry $ :code
+          quote $ defn decode-task-rows-loop (rows i n acc)
+            fn-type $ Fn
+              List $ Map String UnidValue
+              , Number Number (List TaskRecord)
+                -> $ Result (List TaskRecord) UnidError
+            if (>= i n) (Result :ok acc)
+              match (.get rows i)
+                (:none) (Result :ok acc)
+                (:some row)
+                  match (decode-task-row row)
+                    (:err msg)
+                      Result :err $ decode-err msg
+                    (:ok t)
+                      recur rows (+ i 1) n $ .append acc t
+        'timegrass-wasi-backend $ %{} 'CodeEntry $ :code
+          quote $ defn timegrass-wasi-backend (cfg)
+            fn-type $ Fn AppConfig $ -> UnidBackend
+            wasi-backend $ with-bearer-token (default-client-config) (:unionid-token cfg)
+        'unid-error->api-error $ %{} 'CodeEntry $ :code
+          quote $ defn unid-error->api-error (err req-id)
+            fn-type $ Fn UnidError String $ -> ApiError
+            let
+                code $ :code err
+                msg $ :message err
+                base $ cond
+                    or (= code |E_UNIQUE) (= code |E_CONFLICT)
+                    conflict-error msg
+                  (or (= code |E_VALIDATION) (= code |E_SYNTAX))
+                    bad-request msg
+                  true $ bad-gateway $ str "|database error (" code "|): " msg
+              with-error-request-id base req-id
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.wasi.db $ :require
+          app.wasi.config :refer $ AppConfig
+          app.wasi.domain :refer $ NoteRecord TaskRecord UserRecord conflict-error decode-note-row decode-opt-int-col decode-task-row decode-user-row encode-note-row encode-task-row encode-user-row
+          calcit.web.http :refer $ ApiError bad-gateway bad-request with-error-request-id
+          unionid.client :refer $ UnidBackend execute-backend health-backend wasi-backend
+          unionid.protocol :refer $ HealthStatus UnidError query-request unid-error with-param with-params
+          unionid.wasi :refer $ default-client-config with-bearer-token
+          unionid.wire :refer $ UnidValue unid-bool unid-int unid-text
+    'app.wasi.domain $ %{} 'FileEntry
+      :defs $ {}
+        'AuthUser $ %{} 'CodeEntry
+          :code $ quote $ defstruct AuthUser (:id Number) (:username String) (:nickname String) (:created-at-ms Number)
+          :schema $ quote StructDef
+        'FinishedTasksPage $ %{} 'CodeEntry
+          :code $ quote $ defstruct FinishedTasksPage
+            :tasks $ List TaskRecord
+            :total Number
+            :page Number
+            :limit Number
+          :schema $ quote StructDef
+        'HealthInfo $ %{} 'CodeEntry
+          :code $ quote $ defstruct HealthInfo (:ok Bool) (:db-ok Bool) (:db-version Number)
+          :schema $ quote StructDef
+        'NoteRecord $ %{} 'CodeEntry
+          :code $ quote $ defstruct NoteRecord (:id Number) (:legacy-id String) (:owner-username String) (:text String) (:created-at-ms Number) (:updated-at-ms Number)
+          :schema $ quote StructDef
+        'TaskRecord $ %{} 'CodeEntry
+          :code $ quote $ defstruct TaskRecord (:id Number) (:legacy-id String) (:owner-username String) (:status String) (:text String) (:detail String) (:pending Bool) (:created-at-ms Number) (:touched-at-ms Number) (:finished-at-ms Number) (:archived-at-ms Number)
+          :schema $ quote StructDef
+        'UserRecord $ %{} 'CodeEntry
+          :code $ quote $ defstruct UserRecord (:id Number) (:username String) (:nickname String) (:password-hash String) (:created-at-ms Number)
+          :schema $ quote StructDef
+        'conflict-error $ %{} 'CodeEntry $ :code
+          quote $ defn conflict-error (msg)
+            fn-type $ Fn String $ -> ApiError
+            ApiError :status (assert-type 409 UInt16) :code |conflict :message msg :request-id None
+        'decode-note-row $ %{} 'CodeEntry $ :code
+          quote $ defn decode-note-row (row)
+            fn-type $ Fn (Map String UnidValue)
+              -> $ Result NoteRecord String
+            let?
+                id $ row-safe-int row |id
+                legacy-id $ row-text row |legacy_id
+                owner $ row-text row |owner_username
+                text $ row-text row |text
+                created-at-ms $ row-safe-int row |created_at_ms
+                updated-at-ms $ row-safe-int row |updated_at_ms
+              Result :ok $ NoteRecord :id id :legacy-id legacy-id :owner-username owner :text text :created-at-ms created-at-ms :updated-at-ms updated-at-ms
+        'decode-opt-int-col $ %{} 'CodeEntry $ :code
+          quote $ defn decode-opt-int-col (row col)
+            fn-type $ Fn (Map String UnidValue) String $ ->
+              Result (Option Number) String
+            match (row-field row col)
+              (:err msg) (Result :err msg)
+              (:ok raw)
+                match (unwrap-named raw)
+                  (:null) (Result :ok None)
+                  (:option opt)
+                    match opt
+                      (:none) (Result :ok None)
+                      (:some inner)
+                        match (unwrap-named inner)
+                          (:int-str s)
+                            match (parse-safe-int s)
+                              (:err msg) (Result :err msg)
+                              (:ok n)
+                                Result :ok $ Some n
+                          _ $ Result :err $ str "|expected int inside option for column " col
+                  (:int-str s)
+                    match (parse-safe-int s)
+                      (:err msg) (Result :err msg)
+                      (:ok n)
+                        Result :ok $ Some n
+                  _ $ Result :err $ str "|expected int or null for column " col
+        'decode-task-row $ %{} 'CodeEntry $ :code
+          quote $ defn decode-task-row (row)
+            fn-type $ Fn (Map String UnidValue)
+              -> $ Result TaskRecord String
+            let?
+                id $ row-safe-int row |id
+                legacy-id $ row-text row |legacy_id
+                owner $ row-text row |owner_username
+                status $ row-text row |status
+                text $ row-text row |text
+                detail $ row-text row |detail
+                pending $ row-bool row |pending
+                created-at-ms $ row-safe-int row |created_at_ms
+                touched-at-ms $ row-safe-int row |touched_at_ms
+                finished-at-ms $ row-safe-int row |finished_at_ms
+                archived-at-ms $ row-safe-int row |archived_at_ms
+              Result :ok $ TaskRecord :id id :legacy-id legacy-id :owner-username owner :status status :text text :detail detail :pending pending :created-at-ms created-at-ms :touched-at-ms touched-at-ms :finished-at-ms finished-at-ms :archived-at-ms archived-at-ms
+        'decode-user-row $ %{} 'CodeEntry $ :code
+          quote $ defn decode-user-row (row)
+            fn-type $ Fn (Map String UnidValue)
+              -> $ Result UserRecord String
+            let?
+                id $ row-safe-int row |id
+                username $ row-text row |username
+                nickname $ row-text row |nickname
+                password-hash $ row-text row |password_hash
+                created-at-ms $ row-safe-int row |created_at_ms
+              Result :ok $ UserRecord :id id :username username :nickname nickname :password-hash password-hash :created-at-ms created-at-ms
+        'encode-note-row $ %{} 'CodeEntry $ :code
+          quote $ defn encode-note-row (n)
+            fn-type $ Fn NoteRecord $ -> UnidValue
+            unid-record $ {}
+              |id $ unid-int $ :id n
+              |legacy_id $ unid-text $ :legacy-id n
+              |owner_username $ unid-text $ :owner-username n
+              |text $ unid-text $ :text n
+              |created_at_ms $ unid-int $ :created-at-ms n
+              |updated_at_ms $ unid-int $ :updated-at-ms n
+        'encode-task-row $ %{} 'CodeEntry $ :code
+          quote $ defn encode-task-row (t)
+            fn-type $ Fn TaskRecord $ -> UnidValue
+            unid-record $ {}
+              |id $ unid-int $ :id t
+              |legacy_id $ unid-text $ :legacy-id t
+              |owner_username $ unid-text $ :owner-username t
+              |status $ unid-text $ :status t
+              |text $ unid-text $ :text t
+              |detail $ unid-text $ :detail t
+              |pending $ unid-bool $ :pending t
+              |created_at_ms $ unid-int $ :created-at-ms t
+              |touched_at_ms $ unid-int $ :touched-at-ms t
+              |finished_at_ms $ unid-int $ :finished-at-ms t
+              |archived_at_ms $ unid-int $ :archived-at-ms t
+        'encode-user-row $ %{} 'CodeEntry $ :code
+          quote $ defn encode-user-row (u)
+            fn-type $ Fn UserRecord $ -> UnidValue
+            unid-record $ {}
+              |id $ unid-int $ :id u
+              |username $ unid-text $ :username u
+              |nickname $ unid-text $ :nickname u
+              |password_hash $ unid-text $ :password-hash u
+              |created_at_ms $ unid-int $ :created-at-ms u
+        'expect-json-object $ %{} 'CodeEntry $ :code
+          quote $ defn expect-json-object (doc)
+            fn-type $ Fn JsonValue $ ->
+              Result (Map String JsonValue) String
+            match doc
+              (:object obj) (Result :ok obj)
+              _ $ Result :err "|expected JSON object"
+        'has-whitespace-loop $ %{} 'CodeEntry $ :code
+          quote $ defn has-whitespace-loop (s i n)
+            fn-type $ Fn String Number Number $ -> Bool
+            if (>= i n) false $ let
+                ch $ .slice s i $ Some (+ i 1)
+              if
+                or (= ch "| ") (= ch "|\t") (= ch "|\n") (= ch "|")
+                , true $ recur s (+ i 1) n
+        'json->auth-user $ %{} 'CodeEntry $ :code
+          quote $ defn json->auth-user (doc)
+            fn-type $ Fn JsonValue $ -> (Result AuthUser String)
+            let?
+                obj $ expect-json-object doc
+                id $ json-req-int obj |id
+                username $ json-req-string obj |username
+                nickname $ json-req-string obj |nickname
+                created-at-ms $ json-req-int obj |created_at_ms
+              Result :ok $ AuthUser :id id :username username :nickname nickname :created-at-ms created-at-ms
+        'json->finished-tasks-page $ %{} 'CodeEntry $ :code
+          quote $ defn json->finished-tasks-page (doc)
+            fn-type $ Fn JsonValue $ -> (Result FinishedTasksPage String)
+            let?
+                obj $ expect-json-object doc
+                arr $ json-req-array obj |tasks
+                tasks $ json->tasks-loop arr 0 (.len arr) ([])
+                total $ json-req-int obj |total
+                page $ json-req-int obj |page
+                limit $ json-req-int obj |limit
+              Result :ok $ FinishedTasksPage :tasks tasks :total total :page page :limit limit
+        'json->health-info $ %{} 'CodeEntry $ :code
+          quote $ defn json->health-info (doc)
+            fn-type $ Fn JsonValue $ -> (Result HealthInfo String)
+            let?
+                obj $ expect-json-object doc
+                ok $ json-req-bool obj |ok
+                db-obj $ json-req-object obj |db
+                db-ok $ json-req-bool db-obj |ok
+                ver $ json-req-int db-obj |version
+              Result :ok $ HealthInfo :ok ok :db-ok db-ok :db-version ver
+        'json->note $ %{} 'CodeEntry $ :code
+          quote $ defn json->note (doc)
+            fn-type $ Fn JsonValue $ -> (Result NoteRecord String)
+            let?
+                obj $ expect-json-object doc
+                id $ json-req-int obj |id
+                legacy-id $ json-req-string obj |legacy_id
+                owner $ json-req-string obj |owner_username
+                text $ json-req-string obj |text
+                created-at-ms $ json-req-int obj |created_at_ms
+                updated-at-ms $ json-req-int obj |updated_at_ms
+              Result :ok $ NoteRecord :id id :legacy-id legacy-id :owner-username owner :text text :created-at-ms created-at-ms :updated-at-ms updated-at-ms
+        'json->notes-loop $ %{} 'CodeEntry $ :code
+          quote $ defn json->notes-loop (xs i n acc)
+            fn-type $ Fn (List JsonValue) Number Number (List NoteRecord)
+              -> $ Result (List NoteRecord) String
+            if (>= i n) (Result :ok acc)
+              match (.get xs i)
+                (:none) (Result :ok acc)
+                (:some item)
+                  match (json->note item)
+                    (:err msg) (Result :err msg)
+                    (:ok note)
+                      recur xs (+ i 1) n $ .append acc note
+        'json->task $ %{} 'CodeEntry $ :code
+          quote $ defn json->task (doc)
+            fn-type $ Fn JsonValue $ -> (Result TaskRecord String)
+            let?
+                obj $ expect-json-object doc
+                id $ json-req-int obj |id
+                legacy-id $ json-req-string obj |legacy_id
+                owner $ json-req-string obj |owner_username
+                status $ json-req-string obj |status
+                text $ json-req-string obj |text
+                detail $ json-req-string obj |detail
+                pending $ json-req-bool obj |pending
+                created-at-ms $ json-req-int obj |created_at_ms
+                touched-at-ms $ json-req-int obj |touched_at_ms
+                finished-at-ms $ json-req-int obj |finished_at_ms
+                archived-at-ms $ json-req-int obj |archived_at_ms
+              Result :ok $ TaskRecord :id id :legacy-id legacy-id :owner-username owner :status status :text text :detail detail :pending pending :created-at-ms created-at-ms :touched-at-ms touched-at-ms :finished-at-ms finished-at-ms :archived-at-ms archived-at-ms
+        'json->tasks-loop $ %{} 'CodeEntry $ :code
+          quote $ defn json->tasks-loop (xs i n acc)
+            fn-type $ Fn (List JsonValue) Number Number (List TaskRecord)
+              -> $ Result (List TaskRecord) String
+            if (>= i n) (Result :ok acc)
+              match (.get xs i)
+                (:none) (Result :ok acc)
+                (:some item)
+                  match (json->task item)
+                    (:err msg) (Result :err msg)
+                    (:ok t)
+                      recur xs (+ i 1) n $ .append acc t
+        'json-req-array $ %{} 'CodeEntry $ :code
+          quote $ defn json-req-array (obj k)
+            fn-type $ Fn (Map String JsonValue) String $ ->
+              Result (List JsonValue) String
+            match (.get obj k)
+              (:none)
+                Result :err $ str "|missing field " k
+              (:some v)
+                match v
+                  (:array xs) (Result :ok xs)
+                  _ $ Result :err $ str "|expected array for " k
+        'json-req-bool $ %{} 'CodeEntry $ :code
+          quote $ defn json-req-bool (obj k)
+            fn-type $ Fn (Map String JsonValue) String $ -> (Result Bool String)
+            match (.get obj k)
+              (:none)
+                Result :err $ str "|missing field " k
+              (:some v)
+                match v
+                  (:bool b) (Result :ok b)
+                  _ $ Result :err $ str "|expected bool for " k
+        'json-req-int $ %{} 'CodeEntry $ :code
+          quote $ defn json-req-int (obj k)
+            fn-type $ Fn (Map String JsonValue) String $ -> (Result Number String)
+            match (.get obj k)
+              (:none)
+                Result :err $ str "|missing field " k
+              (:some v)
+                match v
+                  (:number n) (Result :ok n)
+                  _ $ Result :err $ str "|expected number for " k
+        'json-req-object $ %{} 'CodeEntry $ :code
+          quote $ defn json-req-object (obj k)
+            fn-type $ Fn (Map String JsonValue) String $ ->
+              Result (Map String JsonValue) String
+            match (.get obj k)
+              (:none)
+                Result :err $ str "|missing field " k
+              (:some v)
+                match v
+                  (:object m) (Result :ok m)
+                  _ $ Result :err $ str "|expected object for " k
+        'json-req-string $ %{} 'CodeEntry $ :code
+          quote $ defn json-req-string (obj k)
+            fn-type $ Fn (Map String JsonValue) String $ -> (Result String String)
+            match (.get obj k)
+              (:none)
+                Result :err $ str "|missing field " k
+              (:some v)
+                match v
+                  (:string s) (Result :ok s)
+                  _ $ Result :err $ str "|expected string for " k
+        'normalize-username $ %{} 'CodeEntry $ :code
+          quote $ defn normalize-username (raw)
+            fn-type $ Fn String $ -> (Result String String)
+            let
+                trimmed $ ascii-lower $ .trim raw "| "
+                n $ .len trimmed
+              cond
+                  < n 2
+                  Result :err "|username must be at least 2 characters"
+                (> n 48) (Result :err "|username must be at most 48 characters")
+                (has-whitespace-loop trimmed 0 n) (Result :err "|username cannot contain whitespace")
+                true $ Result :ok trimmed
+        'note->json $ %{} 'CodeEntry $ :code
+          quote $ defn note->json (n)
+            fn-type $ Fn NoteRecord $ -> JsonValue
+            JsonValue :object $ {}
+              |id $ JsonValue :number $ :id n
+              |legacy_id $ JsonValue :string $ :legacy-id n
+              |owner_username $ JsonValue :string $ :owner-username n
+              |text $ JsonValue :string $ :text n
+              |created_at_ms $ JsonValue :number $ :created-at-ms n
+              |updated_at_ms $ JsonValue :number $ :updated-at-ms n
+        'task->json $ %{} 'CodeEntry $ :code
+          quote $ defn task->json (t)
+            fn-type $ Fn TaskRecord $ -> JsonValue
+            JsonValue :object $ {}
+              |id $ JsonValue :number $ :id t
+              |legacy_id $ JsonValue :string $ :legacy-id t
+              |owner_username $ JsonValue :string $ :owner-username t
+              |status $ JsonValue :string $ :status t
+              |text $ JsonValue :string $ :text t
+              |detail $ JsonValue :string $ :detail t
+              |pending $ JsonValue :bool $ :pending t
+              |created_at_ms $ JsonValue :number $ :created-at-ms t
+              |touched_at_ms $ JsonValue :number $ :touched-at-ms t
+              |finished_at_ms $ JsonValue :number $ :finished-at-ms t
+              |archived_at_ms $ JsonValue :number $ :archived-at-ms t
+        'user->public-json $ %{} 'CodeEntry $ :code
+          quote $ defn user->public-json (u)
+            fn-type $ Fn UserRecord $ -> JsonValue
+            JsonValue :object $ {}
+              |id $ JsonValue :number $ :id u
+              |username $ JsonValue :string $ :username u
+              |nickname $ JsonValue :string $ :nickname u
+              |created_at_ms $ JsonValue :number $ :created-at-ms u
+        'validate-note-text $ %{} 'CodeEntry $ :code
+          quote $ defn validate-note-text (raw)
+            fn-type $ Fn String $ -> (Result String String)
+            let
+                trimmed $ .trim raw "| "
+                n $ .len trimmed
+              cond
+                  = n 0
+                  Result :err "|note text cannot be empty"
+                (> n 20000) (Result :err "|note text must be at most 20000 characters")
+                true $ Result :ok trimmed
+        'validate-password $ %{} 'CodeEntry $ :code
+          quote $ defn validate-password (raw)
+            fn-type $ Fn String $ -> (Result String String)
+            let
+                n $ .len raw
+              cond
+                  < n 6
+                  Result :err "|password must be at least 6 characters"
+                (> n 128) (Result :err "|password must be at most 128 characters")
+                true $ Result :ok raw
+        'validate-task-status $ %{} 'CodeEntry $ :code
+          quote $ defn validate-task-status (raw)
+            fn-type $ Fn String $ -> (Result String String)
+            if
+              or (= raw |working) (= raw |finished)
+              Result :ok raw
+              Result :err "|task status must be 'working' or 'finished'"
+        'validate-task-text $ %{} 'CodeEntry $ :code
+          quote $ defn validate-task-text (raw)
+            fn-type $ Fn String $ -> (Result String String)
+            let
+                trimmed $ .trim raw "| "
+                n $ .len trimmed
+              cond
+                  = n 0
+                  Result :err "|task text cannot be empty"
+                (> n 2000) (Result :err "|task text must be at most 2000 characters")
+                true $ Result :ok trimmed
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.wasi.domain $ :require
+          calcit.web.http :refer $ ApiError ascii-lower
+          unionid.wire :refer $ UnidValue parse-safe-int row-bool row-field row-safe-int row-text unid-bool unid-int unid-record unid-text unwrap-named
+    'app.wasi.http $ %{} 'FileEntry
+      :defs $ {}
+        'app-middlewares $ %{} 'CodeEntry $ :code
+          quote $ defn app-middlewares ()
+            fn-type $ Fn
+              -> $ List $ Fn WebContext
+                Fn WebContext (-> HttpResponse) (:features :io)
+                -> HttpResponse
+                :features :io
+              :features :io
+            let
+                cors-cfg $ CorsConfig :allowed-origins ([] |http://127.0.0.1:8080 |http://localhost:8080 |http://127.0.0.1:3000 |http://localhost:3000) :allowed-methods ([] |GET |POST |PUT |DELETE |OPTIONS) :allowed-headers ([] |Authorization |Content-Type |X-Request-Id) :exposed-headers ([] |X-Request-Id |ETag) :allow-credentials true :max-age-seconds 600
+              [] (cors-middleware cors-cfg) security-headers-middleware
+        'app-routes $ %{} 'CodeEntry
+          :code $ quote $ defn app-routes (cfg backend)
+            fn-type $ Fn AppConfig UnidBackend $ -> (List Route)
+            let
+                auth-mw $ bearer-or-cookie-auth-middleware (:jwt-secret cfg) (:session-key cfg) (:cookie-name cfg)
+                public-routes $ []
+                  Route :method (HttpMethod :get) :pattern |/health :handler $ make-health-handler backend
+                  Route :method (HttpMethod :post) :pattern |/api/auth/register :handler $ make-register-handler cfg backend
+                  Route :method (HttpMethod :post) :pattern |/api/auth/login :handler $ make-login-handler cfg backend
+                  Route :method (HttpMethod :post) :pattern |/api/auth/logout :handler $ make-logout-handler cfg
+                authed-routes $ wrap-routes ([] auth-mw)
+                  []
+                    Route :method (HttpMethod :get) :pattern |/api/auth/me :handler $ make-me-handler backend
+                    Route :method (HttpMethod :get) :pattern |/api/tasks :handler $ make-list-active-tasks-handler backend
+                    Route :method (HttpMethod :get) :pattern |/api/tasks/finished :handler $ make-list-finished-tasks-handler backend
+                    Route :method (HttpMethod :post) :pattern |/api/tasks :handler $ make-create-task-handler backend
+                    Route :method (HttpMethod :put) :pattern |/api/tasks/:id :handler $ make-update-task-handler backend
+                    Route :method (HttpMethod :delete) :pattern |/api/tasks/:id :handler $ make-delete-task-handler backend
+                    Route :method (HttpMethod :get) :pattern |/api/notes :handler $ make-list-notes-handler backend
+                    Route :method (HttpMethod :post) :pattern |/api/notes :handler $ make-create-note-handler backend
+                    Route :method (HttpMethod :put) :pattern |/api/notes/:id :handler $ make-update-note-handler backend
+                    Route :method (HttpMethod :delete) :pattern |/api/notes/:id :handler $ make-delete-note-handler backend
+              .concat public-routes authed-routes
+          :tests $ []
+            %{} 'TestEntry (:name |argon2id-and-invite-code-gate)
+              :code $ quote $ do
+                match (calcit.web.auth/hash-password |super-secret-pass-2026)
+                  (:err msg) (raise msg)
+                  (:ok phc)
+                    do
+                      assert= (Result :ok true) (calcit.web.auth/verify-password |super-secret-pass-2026 phc)
+                      assert= (Result :ok false) (calcit.web.auth/verify-password |wrong-password phc)
+                let
+                    cfg-no-invite $ .unwrap $ app.wasi.config/build-app-config (Some |dev) None None None None
+                    cfg-with-invite $ .unwrap $ app.wasi.config/build-app-config (Some |dev) None None None (Some |INVITE-2026)
+                    alice-row $ {}
+                      |id $ unionid.wire/unid-int 1
+                      |username $ unionid.wire/unid-text |alice
+                      |nickname $ unionid.wire/unid-text |Alice
+                      |password_hash $ unionid.wire/unid-text |phc
+                      |created_at_ms $ unionid.wire/unid-int 1700000000000
+                    store $ -> (unionid.mock/empty-mock-store)
+                      unionid.mock/with-mock-rows "|from users\naggregate { max_id = max id }" ([]) ([])
+                      unionid.mock/with-mock-rows "|insert users $user\nreturning" ([]) ([] alice-row)
+                    backend $ unionid.client/mock-backend store
+                    reg-body $ .to-json $ JsonValue :object
+                      {}
+                        |username $ JsonValue :string |alice
+                        |password $ JsonValue :string |password1234
+                        |invite_code $ JsonValue :string |INVITE-2026
+                        |nickname $ JsonValue :string |Alice
+                    bad-invite-body $ .to-json $ JsonValue :object
+                      {}
+                        |username $ JsonValue :string |alice
+                        |password $ JsonValue :string |password1234
+                        |invite_code $ JsonValue :string |WRONG-CODE
+                    mk-req $ fn (body-str)
+                      fn-type $ Fn String $ -> HttpRequest
+                      HttpRequest :method (HttpMethod :post) :path |/api/auth/register :headers
+                        [] $ calcit.web.http/make-header |content-type |application/json
+                        , :body $ HttpBody :text body-str
+                    resp-closed $ .unwrap $ app.wasi.http/handle-request-with-backend cfg-no-invite backend (mk-req reg-body)
+                    resp-wrong $ .unwrap $ app.wasi.http/handle-request-with-backend cfg-with-invite backend (mk-req bad-invite-body)
+                    resp-ok $ .unwrap $ app.wasi.http/handle-request-with-backend cfg-with-invite backend (mk-req reg-body)
+                  assert= (assert-type 403 UInt16) (:status resp-closed)
+                  assert= (assert-type 403 UInt16) (:status resp-wrong)
+                  assert= (assert-type 201 UInt16) (:status resp-ok)
+              :tags $ #{} :io
+            %{} 'TestEntry
+              :name |strict-two-user-isolation-and-finished-pagination
+              :code $ quote $ let
+                  cfg $ .unwrap $ app.wasi.config/build-app-config (Some |dev) None None None (Some |GRASS-KEY)
+                  now-ms $ floor $ unix-time-ms
+                  p-alice $ calcit.web.auth/AuthPrincipal :subject |alice :roles ([] |user) :issued-at-ms now-ms :expires-at-ms (+ now-ms 3600000) :session-id |sess-a
+                  p-bob $ calcit.web.auth/AuthPrincipal :subject |bob :roles ([] |user) :issued-at-ms now-ms :expires-at-ms (+ now-ms 3600000) :session-id |sess-b
+                  tok-a $ .unwrap $ calcit.web.auth/sign-jwt-hs256 (:jwt-secret cfg) p-alice
+                  tok-b $ .unwrap $ calcit.web.auth/sign-jwt-hs256 (:jwt-secret cfg) p-bob
+                  mk-task-row $ fn (id owner status text detail)
+                    fn-type $ Fn Number String String String String $ -> (Map String unionid.wire/UnidValue)
+                    {}
+                      |id $ unionid.wire/unid-int id
+                      |legacy_id $ unionid.wire/unid-text |
+                      |owner_username $ unionid.wire/unid-text owner
+                      |status $ unionid.wire/unid-text status
+                      |text $ unionid.wire/unid-text text
+                      |detail $ unionid.wire/unid-text detail
+                      |pending $ unionid.wire/unid-bool false
+                      |created_at_ms $ unionid.wire/unid-int now-ms
+                      |touched_at_ms $ unionid.wire/unid-int now-ms
+                      |finished_at_ms $ unionid.wire/unid-int $ if (= status |finished) now-ms 0
+                      |archived_at_ms $ unionid.wire/unid-int 0
+                  alice-active $ mk-task-row 10 |alice |working "|Alice Private Task" "|secret detail"
+                  fin-1 $ mk-task-row 101 |alice |finished "|Deploy Grass Alpha" "|infra rollout"
+                  fin-2 $ mk-task-row 102 |alice |finished "|Refactor Parser" "|rust crate"
+                  fin-3 $ mk-task-row 103 |alice |finished "|Deploy Grass Beta" "|cdn check"
+                  alice-store $ -> (unionid.mock/empty-mock-store)
+                    unionid.mock/with-mock-rows "|from tasks\nfilter owner_username == $owner && status != \"finished\"\nsort -touched_at_ms" ([]) ([] alice-active)
+                    unionid.mock/with-mock-rows "|from tasks\nfilter owner_username == $owner && status == \"finished\"\nsort -finished_at_ms" ([]) ([] fin-1 fin-2 fin-3)
+                  bob-empty-store $ -> (unionid.mock/empty-mock-store)
+                    unionid.mock/with-mock-rows "|from tasks\nfilter owner_username == $owner && status != \"finished\"\nsort -touched_at_ms" ([]) ([])
+                    unionid.mock/with-mock-rows "|from tasks\nfilter id == $id && owner_username == $owner\ntake 1" ([]) ([])
+                    unionid.mock/with-mock-rows "|delete tasks\nfilter id == $id && owner_username == $owner\nreturning" ([]) ([])
+                  alice-backend $ unionid.client/mock-backend alice-store
+                  bob-backend $ unionid.client/mock-backend bob-empty-store
+                  mk-auth-req $ fn (method path tok body)
+                    fn-type $ Fn HttpMethod String String HttpBody $ -> HttpRequest
+                    HttpRequest :method method :path path :headers
+                      []
+                        calcit.web.http/make-header |authorization $ str "|Bearer " tok
+                        calcit.web.http/make-header |content-type |application/json
+                      , :body body
+                  resp-a-list $ .unwrap $ app.wasi.http/handle-request-with-backend cfg alice-backend
+                    mk-auth-req (HttpMethod :get) |/api/tasks tok-a $ HttpBody :empty
+                  resp-b-list $ .unwrap $ app.wasi.http/handle-request-with-backend cfg bob-backend
+                    mk-auth-req (HttpMethod :get) |/api/tasks tok-b $ HttpBody :empty
+                  upd-body $ .to-json $ JsonValue :object
+                    {} $ |status $ JsonValue :string |finished
+                  resp-b-upd $ .unwrap $ app.wasi.http/handle-request-with-backend cfg bob-backend
+                    mk-auth-req (HttpMethod :put) |/api/tasks/10 tok-b $ HttpBody :text upd-body
+                  resp-b-del $ .unwrap $ app.wasi.http/handle-request-with-backend cfg bob-backend
+                    mk-auth-req (HttpMethod :delete) |/api/tasks/10 tok-b $ HttpBody :empty
+                  resp-unauth $ .unwrap $ app.wasi.http/handle-request-with-backend cfg alice-backend
+                    HttpRequest :method (HttpMethod :get) :path |/api/tasks :headers ([]) :body $ HttpBody :empty
+                  resp-fin-q $ .unwrap $ app.wasi.http/handle-request-with-backend cfg alice-backend
+                    mk-auth-req (HttpMethod :get) |/api/tasks/finished?page=0&limit=1&q=grass tok-a $ HttpBody :empty
+                assert= (assert-type 200 UInt16) (:status resp-a-list)
+                assert= (assert-type 200 UInt16) (:status resp-b-list)
+                assert= (assert-type 404 UInt16) (:status resp-b-upd)
+                assert= (assert-type 404 UInt16) (:status resp-b-del)
+                assert= (assert-type 401 UInt16) (:status resp-unauth)
+                assert= (assert-type 200 UInt16) (:status resp-fin-q)
+                match (:body resp-a-list)
+                  (:text s)
+                    assert= true $ .includes? s "|Alice Private Task"
+                  _ $ raise "|expected text body for alice list"
+                match (:body resp-b-list)
+                  (:text s)
+                    assert= false $ .includes? s "|Alice Private Task"
+                  _ $ raise "|expected text body for bob list"
+                match (:body resp-fin-q)
+                  (:text s)
+                    let
+                        doc $ .unwrap $ json:parse s
+                        page-res $ .unwrap $ app.wasi.domain/json->finished-tasks-page doc
+                      assert= 2 $ :total page-res
+                      assert= 0 $ :page page-res
+                      assert= 1 $ :limit page-res
+                      assert= 1 $ .len $ :tasks page-res
+                  _ $ raise "|expected text body for finished pagination"
+              :tags $ #{} :io
+        'filter-tasks-by-query-loop $ %{} 'CodeEntry $ :code
+          quote $ defn filter-tasks-by-query-loop (tasks i n q-low acc)
+            fn-type $ Fn (List TaskRecord) Number Number String (List TaskRecord)
+              -> $ List TaskRecord
+            if (>= i n) acc $ match (.get tasks i)
+              (:none) acc
+              (:some t)
+                let
+                    matched? $ or
+                      .includes?
+                        ascii-lower $ :text t
+                        , q-low
+                      .includes?
+                        ascii-lower $ :detail t
+                        , q-low
+                  recur tasks (+ i 1) n q-low $ if matched? (.append acc t) acc
+        'handle-request $ %{} 'CodeEntry $ :code
+          quote $ defn handle-request (req)
+            fn-type $ Fn HttpRequest
+              -> $ Result HttpResponse String
+              :features :env :io
+            match (load-app-config)
+              (:err msg)
+                Result :ok $ error-response $ internal-error msg
+              (:ok cfg)
+                handle-request-with-backend cfg (timegrass-wasi-backend cfg) req
+        'handle-request-with-backend $ %{} 'CodeEntry $ :code
+          quote $ defn handle-request-with-backend (cfg backend req)
+            fn-type $ Fn AppConfig UnidBackend HttpRequest
+              -> $ Result HttpResponse String
+              :features :io
+            serve-http (app-middlewares) (app-routes cfg backend) req
+        'issue-auth-response $ %{} 'CodeEntry $ :code
+          quote $ defn issue-auth-response (cfg ctx status user)
+            fn-type $ Fn AppConfig WebContext UInt16 UserRecord
+              -> $ Result HttpResponse ApiError
+              :features :io
+            let
+                now-ms $ now-epoch-ms
+                principal $ AuthPrincipal :subject (:username user) :roles ([] |user) :issued-at-ms now-ms :expires-at-ms (+ now-ms 2592000000) :session-id $ :request-id ctx
+              let?
+                  jwt $ map-err->api-error
+                    sign-jwt-hs256 (:jwt-secret cfg) principal
+                    fn (msg)
+                      fn-type $ Fn String $ -> ApiError
+                      internal-error $ str "|JWT signing error: " msg
+                  sealed-sid $ map-err->api-error
+                    seal-session (:session-key cfg) (:cookie-name cfg) principal
+                    fn (msg)
+                      fn-type $ Fn String $ -> ApiError
+                      internal-error $ str "|session seal error: " msg
+                let
+                    cookie-hdr $ set-cookie-header (:cookie-name cfg) sealed-sid $ session-cookie-spec cfg
+                    payload $ JsonValue :object $ {}
+                      |ok $ JsonValue :bool true
+                      |token $ JsonValue :string jwt
+                      |user $ user->public-json user
+                  Result :ok $ with-header (json-response status payload) (:name cookie-hdr) (:value cookie-hdr)
+        'make-create-note-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-create-note-handler (backend)
+            fn-type $ Fn UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            authed-handler $ fn (ctx principal)
+              fn-type $ Fn WebContext AuthPrincipal
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  doc $ read-json-body (:request ctx) 65536
+                  obj $ require-json-object doc
+                  raw-text $ json-req-str obj |text
+                  text $ or-bad-request $ validate-note-text raw-text
+                  saved $ unid-res (:request-id ctx)
+                    db-create-note backend (:request-id ctx) (:subject principal) text $ now-epoch-ms
+                Result :ok $ created-json $ JsonValue :object
+                  {} $ |note $ note->json saved
+        'make-create-task-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-create-task-handler (backend)
+            fn-type $ Fn UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            authed-handler $ fn (ctx principal)
+              fn-type $ Fn WebContext AuthPrincipal
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  doc $ read-json-body (:request ctx) 32768
+                  obj $ require-json-object doc
+                  raw-text $ json-req-str obj |text
+                  text $ or-bad-request $ validate-task-text raw-text
+                  detail $ json-opt-str obj |detail |
+                  pending $ json-opt-bool obj |pending false
+                  saved $ unid-res (:request-id ctx)
+                    db-create-task backend (:request-id ctx) (:subject principal) text detail pending $ now-epoch-ms
+                Result :ok $ created-json $ JsonValue :object
+                  {} $ |task $ task->json saved
+        'make-delete-note-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-delete-note-handler (backend)
+            fn-type $ Fn UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            authed-handler $ fn (ctx principal)
+              fn-type $ Fn WebContext AuthPrincipal
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  nid $ parse-route-id ctx
+                  deleted? $ unid-res (:request-id ctx)
+                    db-delete-note backend (:request-id ctx) nid $ :subject principal
+                if deleted?
+                  Result :ok $ ok-json $ JsonValue :object
+                    {}
+                      |ok $ JsonValue :bool true
+                      |id $ JsonValue :number nid
+                  Result :err $ not-found "|note not found"
+        'make-delete-task-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-delete-task-handler (backend)
+            fn-type $ Fn UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            authed-handler $ fn (ctx principal)
+              fn-type $ Fn WebContext AuthPrincipal
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  tid $ parse-route-id ctx
+                  deleted? $ unid-res (:request-id ctx)
+                    db-delete-task backend (:request-id ctx) tid $ :subject principal
+                if deleted?
+                  Result :ok $ ok-json $ JsonValue :object
+                    {}
+                      |ok $ JsonValue :bool true
+                      |id $ JsonValue :number tid
+                  Result :err $ not-found "|task not found"
+        'make-health-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-health-handler (backend)
+            fn-type $ Fn UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            result-handler $ fn (ctx)
+              fn-type $ Fn WebContext
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  st $ unid-res (:request-id ctx) (db-health backend)
+                Result :ok $ ok-json $ JsonValue :object
+                  {}
+                    |ok $ JsonValue :bool true
+                    |service $ JsonValue :string |timegrass
+                    |db $ JsonValue :object $ {}
+                      |ok $ JsonValue :bool $ :ok st
+                      |read_only $ JsonValue :bool $ :read-only st
+                      |version $ JsonValue :number $ :version st
+        'make-list-active-tasks-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-list-active-tasks-handler (backend)
+            fn-type $ Fn UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            authed-handler $ fn (ctx principal)
+              fn-type $ Fn WebContext AuthPrincipal
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  tasks $ unid-res (:request-id ctx)
+                    db-list-active-tasks backend (:request-id ctx) (:subject principal)
+                let
+                    arr $ tasks->json-array tasks 0 (.len tasks) ([])
+                  Result :ok $ ok-json $ JsonValue :object
+                    {} $ |tasks $ JsonValue :array arr
+        'make-list-finished-tasks-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-list-finished-tasks-handler (backend)
+            fn-type $ Fn UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            authed-handler $ fn (ctx principal)
+              fn-type $ Fn WebContext AuthPrincipal
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let
+                  qmap $ :query ctx
+                let?
+                    page-opt $ or-bad-request $ query-int qmap |page
+                    limit-opt $ or-bad-request $ query-int qmap |limit
+                    all-finished $ unid-res (:request-id ctx)
+                      db-list-finished-tasks backend (:request-id ctx) (:subject principal)
+                  let
+                      raw-page $ match page-opt
+                        (:none) 0
+                        (:some p) p
+                      page $ if (< raw-page 0) 0 raw-page
+                      raw-limit $ match limit-opt
+                        (:none) 50
+                        (:some l) l
+                      limit $ cond
+                          < raw-limit 1
+                          , 1
+                        (> raw-limit 200) 200
+                        true raw-limit
+                      q-raw $ match (query-first qmap |q)
+                        (:none) |
+                        (:some s) (.trim s "| ")
+                      q-low $ ascii-lower q-raw
+                      filtered $ if (.empty? q-low) all-finished $ filter-tasks-by-query-loop all-finished 0 (.len all-finished) q-low ([])
+                      total $ .len filtered
+                      start-i $ * page limit
+                      end-raw $ + start-i limit
+                      end-i $ if (> end-raw total) total end-raw
+                      page-items $ if (>= start-i total) ([])
+                        slice-tasks-loop filtered start-i end-i $ []
+                    Result :ok $ ok-json $ JsonValue :object
+                      {}
+                        |tasks $ JsonValue :array page-items
+                        |total $ JsonValue :number total
+                        |page $ JsonValue :number page
+                        |limit $ JsonValue :number limit
+        'make-list-notes-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-list-notes-handler (backend)
+            fn-type $ Fn UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            authed-handler $ fn (ctx principal)
+              fn-type $ Fn WebContext AuthPrincipal
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  notes $ unid-res (:request-id ctx)
+                    db-list-notes backend (:request-id ctx) (:subject principal)
+                let
+                    arr $ notes->json-array notes 0 (.len notes) ([])
+                  Result :ok $ ok-json $ JsonValue :object
+                    {} $ |notes $ JsonValue :array arr
+        'make-login-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-login-handler (cfg backend)
+            fn-type $ Fn AppConfig UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            result-handler $ fn (ctx)
+              fn-type $ Fn WebContext
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  doc $ read-json-body (:request ctx) 16384
+                  obj $ require-json-object doc
+                  raw-username $ json-req-str obj |username
+                  username $ or-bad-request $ normalize-username raw-username
+                  raw-password $ json-req-str obj |password
+                  user-opt $ unid-res (:request-id ctx)
+                    db-find-user-by-username backend (:request-id ctx) username
+                  user $ option-or-err user-opt $ unauthorized "|invalid username or password"
+                  ok? $ map-err->api-error
+                    verify-password raw-password $ :password-hash user
+                    fn (msg)
+                      fn-type $ Fn String $ -> ApiError
+                      internal-error $ str "|Argon2id verify error: " msg
+                if ok?
+                  issue-auth-response cfg ctx (assert-type 200 UInt16) user
+                  Result :err $ unauthorized "|invalid username or password"
+        'make-logout-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-logout-handler (cfg)
+            fn-type $ Fn AppConfig $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            result-handler $ fn (_ctx)
+              fn-type $ Fn WebContext
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let
+                  hdr $ clear-cookie-header (:cookie-name cfg) (session-cookie-spec cfg)
+                  payload $ JsonValue :object $ {}
+                    |ok $ JsonValue :bool true
+                Result :ok $ with-header (ok-json payload) (:name hdr) (:value hdr)
+        'make-me-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-me-handler (backend)
+            fn-type $ Fn UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            authed-handler $ fn (ctx principal)
+              fn-type $ Fn WebContext AuthPrincipal
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  user-opt $ unid-res (:request-id ctx)
+                    db-find-user-by-username backend (:request-id ctx) (:subject principal)
+                  user $ option-or-err user-opt $ unauthorized "|account not found"
+                Result :ok $ ok-json $ JsonValue :object
+                  {}
+                    |ok $ JsonValue :bool true
+                    |user $ user->public-json user
+        'make-register-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-register-handler (cfg backend)
+            fn-type $ Fn AppConfig UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            result-handler $ fn (ctx)
+              fn-type $ Fn WebContext
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  expected-invite $ option-or-err (:invite-code cfg)
+                    forbidden "|registration is closed: APP_INVITE_CODE is not configured"
+                  doc $ read-json-body (:request ctx) 16384
+                  obj $ require-json-object doc
+                  provided-invite $ map-err->api-error (json-req-str obj |invite_code)
+                    fn (_)
+                      fn-type $ Fn ApiError $ -> ApiError
+                      forbidden "|invite_code is required"
+                  _ $ if (verify-shared-secret expected-invite provided-invite) (Result :ok &unit)
+                    Result :err $ forbidden "|invalid invite_code"
+                  raw-username $ json-req-str obj |username
+                  username $ or-bad-request $ normalize-username raw-username
+                  raw-password $ json-req-str obj |password
+                  password $ or-bad-request $ validate-password raw-password
+                  raw-nick-str $ json-opt-str obj |nickname |
+                let
+                    raw-nick $ .trim raw-nick-str "| "
+                    nickname $ if (.empty? raw-nick) username raw-nick
+                  let?
+                      phc $ map-err->api-error (hash-password password)
+                        fn (msg)
+                          fn-type $ Fn String $ -> ApiError
+                          internal-error $ str "|Argon2id error: " msg
+                      saved-user $ unid-res (:request-id ctx)
+                        db-insert-user backend (:request-id ctx) username nickname phc $ now-epoch-ms
+                    issue-auth-response cfg ctx (assert-type 201 UInt16) saved-user
+        'make-update-note-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-update-note-handler (backend)
+            fn-type $ Fn UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            authed-handler $ fn (ctx principal)
+              fn-type $ Fn WebContext AuthPrincipal
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  nid $ parse-route-id ctx
+                  doc $ read-json-body (:request ctx) 65536
+                  obj $ require-json-object doc
+                  raw-text $ json-req-str obj |text
+                  text $ or-bad-request $ validate-note-text raw-text
+                  updated-opt $ unid-res (:request-id ctx)
+                    db-update-note backend (:request-id ctx) nid (:subject principal) text $ now-epoch-ms
+                  updated $ option-or-err updated-opt $ not-found "|note not found"
+                Result :ok $ ok-json $ JsonValue :object
+                  {} $ |note $ note->json updated
+        'make-update-task-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-update-task-handler (backend)
+            fn-type $ Fn UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            authed-handler $ fn (ctx principal)
+              fn-type $ Fn WebContext AuthPrincipal
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  tid $ parse-route-id ctx
+                  doc $ read-json-body (:request ctx) 32768
+                  obj $ require-json-object doc
+                  existing-opt $ unid-res (:request-id ctx)
+                    db-find-owner-task backend (:request-id ctx) tid $ :subject principal
+                  existing $ option-or-err existing-opt $ not-found "|task not found"
+                  next-text $ if (.contains-key? obj |text)
+                    let?
+                        raw-t $ json-req-str obj |text
+                      or-bad-request $ validate-task-text raw-t
+                    Result :ok $ :text existing
+                  next-detail $ if (.contains-key? obj |detail) (json-req-str obj |detail)
+                    Result :ok $ :detail existing
+                  next-status $ if (.contains-key? obj |status)
+                    let?
+                        raw-st $ json-req-str obj |status
+                      or-bad-request $ validate-task-status raw-st
+                    Result :ok $ :status existing
+                  next-pending $ json-opt-bool obj |pending $ :pending existing
+                  touch? $ json-opt-bool obj |touch false
+                let
+                    now-ms $ now-epoch-ms
+                    prev-status $ :status existing
+                    finishing? $ and (= next-status |finished) (not= prev-status |finished)
+                    reopening? $ and (= next-status |working) (= prev-status |finished)
+                    next-finished-at $ cond (finishing? now-ms) (reopening? 0)
+                      true $ :finished-at-ms existing
+                    next-touched-at $ if (or reopening? touch?) now-ms $ :touched-at-ms existing
+                    next-archived-at $ :archived-at-ms existing
+                  let?
+                      updated-opt $ unid-res (:request-id ctx)
+                        db-update-task backend (:request-id ctx) tid (:subject principal) next-status next-text next-detail next-pending next-touched-at next-finished-at next-archived-at
+                      updated $ option-or-err updated-opt $ not-found "|task not found"
+                    Result :ok $ ok-json $ JsonValue :object
+                      {} $ |task $ task->json updated
+        'notes->json-array $ %{} 'CodeEntry $ :code
+          quote $ defn notes->json-array (notes i n acc)
+            fn-type $ Fn (List NoteRecord) Number Number (List JsonValue)
+              -> $ List JsonValue
+            if (>= i n) acc $ match (.get notes i)
+              (:none) acc
+              (:some note)
+                recur notes (+ i 1) n $ .append acc $ note->json note
+        'now-epoch-ms $ %{} 'CodeEntry $ :code
+          quote $ defn now-epoch-ms ()
+            fn-type $ Fn (-> Number) (:features :io)
+            floor $ unix-time-ms
+        'parse-route-id $ %{} 'CodeEntry $ :code
+          quote $ defn parse-route-id (ctx)
+            fn-type $ Fn WebContext $ -> (Result Number ApiError)
+            let?
+                raw $ option-or-err (route-param ctx |id) (not-found "|missing id route parameter")
+                id-num $ or-bad-request $ parse-strict-int raw
+              if (<= id-num 0)
+                Result :err $ not-found "|invalid id"
+                Result :ok id-num
+        'reload! $ %{} 'CodeEntry $ :code
+          quote $ defn reload! ()
+            fn-type $ Fn $ -> Unit
+            , &unit
+        'session-cookie-spec $ %{} 'CodeEntry $ :code
+          quote $ defn session-cookie-spec (cfg)
+            fn-type $ Fn AppConfig $ -> CookieSpec
+            CookieSpec :path |/ :max-age (Some 2592000) :http-only true :secure
+              not $ :dev-mode cfg
+              , :same-site $ SameSite :lax
+        'slice-tasks-loop $ %{} 'CodeEntry $ :code
+          quote $ defn slice-tasks-loop (tasks i end-i acc)
+            fn-type $ Fn (List TaskRecord) Number Number (List JsonValue)
+              -> $ List JsonValue
+            if (>= i end-i) acc $ match (.get tasks i)
+              (:none) acc
+              (:some t)
+                recur tasks (+ i 1) end-i $ .append acc $ task->json t
+        'tasks->json-array $ %{} 'CodeEntry $ :code
+          quote $ defn tasks->json-array (tasks i n acc)
+            fn-type $ Fn (List TaskRecord) Number Number (List JsonValue)
+              -> $ List JsonValue
+            if (>= i n) acc $ match (.get tasks i)
+              (:none) acc
+              (:some t)
+                recur tasks (+ i 1) n $ .append acc $ task->json t
+        'unid-res $ %{} 'CodeEntry $ :code
+          quote $ defn unid-res (req-id res)
+            fn-type $ Fn String (Result T UnidError)
+              -> $ Result T ApiError
+              :generics T
+            map-err->api-error res $ fn (err)
+              fn-type $ Fn UnidError $ -> ApiError
+              unid-error->api-error err req-id
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.wasi.http $ :require
+          app.wasi.config :refer $ AppConfig load-app-config
+          app.wasi.db :refer $ db-create-note db-create-task db-delete-note db-delete-task db-find-owner-task db-find-user-by-username db-health db-insert-user db-list-active-tasks db-list-finished-tasks db-list-notes db-update-note db-update-task timegrass-wasi-backend unid-error->api-error
+          app.wasi.domain :refer $ NoteRecord TaskRecord UserRecord normalize-username note->json task->json user->public-json validate-note-text validate-password validate-task-status validate-task-text
+          calcit.web.auth :refer $ AuthPrincipal hash-password seal-session sign-jwt-hs256 verify-password verify-shared-secret
+          calcit.web.http :refer $ ApiError CookieSpec SameSite ascii-lower clear-cookie-header created-json error-response forbidden internal-error json-opt-bool json-opt-str json-req-str json-response map-err->api-error not-found ok-json option-or-err or-bad-request parse-strict-int query-first query-int read-json-body require-json-object set-cookie-header unauthorized with-header
+          calcit.web.router :refer $ CorsConfig Route WebContext authed-handler bearer-or-cookie-auth-middleware cors-middleware result-handler route-param security-headers-middleware serve-http wrap-routes
+          unionid.client :refer $ UnidBackend
+          unionid.protocol :refer $ UnidError
+    'app.wasi.web $ %{} 'FileEntry
+      :defs $ {}
+        '*store $ %{} 'CodeEntry
+          :code $ quote $ defref *store initial-store
+          :schema $ quote $ Ref AppStore
+        'bootstrap-session! $ %{} 'CodeEntry $ :code
+          quote $ defn bootstrap-session! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            api/fetch-me! $ fn (res)
+              fn-type $ Fn
+                Result (Option AuthUser) String
+                -> Unit
+                :features :io :js-ffi :state
+              match res
+                (:err msg)
+                  do
+                    swap! *store $ fn (s)
+                      fn-type $ Fn AppStore $ -> AppStore
+                      -> s (assoc :loading? false)
+                        assoc :error-msg $ Some msg
+                    render-app!
+                    , &unit
+                (:ok user-opt)
+                  match user-opt
+                    (:none)
+                      do
+                        swap! *store $ fn (s)
+                          fn-type $ Fn AppStore $ -> AppStore
+                          -> s (assoc :loading? false) (assoc :user None)
+                        render-app!
+                        , &unit
+                    (:some user) (on-authenticated! user None)
+        'dispatch! $ %{} 'CodeEntry $ :code
+          quote $ defn dispatch! (op)
+            fn-type $ Fn WebOp (-> Unit) (:features :io :js-ffi :state)
+            match op
+              (:submit-auth) (handle-submit-auth!)
+              (:logout) (handle-logout!)
+              (:set-tab t)
+                do
+                  swap! *store $ fn (s)
+                    fn-type $ Fn AppStore $ -> AppStore
+                    apply-draft-op s op
+                  render-app!
+                  match t
+                    (:history)
+                      let
+                          s @*store
+                        load-finished-tasks! (:finished-page s) (:finished-query s)
+                    _ &unit
+              (:refresh-all)
+                do (load-tasks!) (load-notes!)
+              (:submit-new-task) (handle-submit-new-task!)
+              (:finish-task tid) (handle-finish-task! tid)
+              (:toggle-pending-task tid p) (handle-toggle-pending-task! tid p)
+              (:touch-task tid) (handle-touch-task! tid)
+              (:save-edit-task) (handle-save-edit-task!)
+              (:delete-task tid) (handle-delete-task! tid)
+              (:search-finished)
+                load-finished-tasks! 0 $ :finished-query @*store
+              (:goto-finished-page p)
+                load-finished-tasks! p $ :finished-query @*store
+              (:reopen-task tid) (handle-reopen-task! tid)
+              (:delete-finished-task tid) (handle-delete-finished-task! tid)
+              (:submit-new-note) (handle-submit-new-note!)
+              (:save-edit-note) (handle-save-edit-note!)
+              (:delete-note nid) (handle-delete-note! nid)
+              _ $ do
+                swap! *store $ fn (s)
+                  fn-type $ Fn AppStore $ -> AppStore
+                  apply-draft-op s op
+                render-app!
+                , &unit
+        'handle-delete-finished-task! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-delete-finished-task! (tid)
+            fn-type $ Fn Number (-> Unit) (:features :io :js-ffi :state)
+            let
+                s @*store
+              swap! *store $ fn (st)
+                fn-type $ Fn AppStore $ -> AppStore
+                -> st (assoc :busy? true) (assoc :error-msg None)
+              render-app!
+              api/delete-task! tid $ fn (res)
+                fn-type $ Fn (Result Bool String) (-> Unit) (:features :io :js-ffi :state)
+                match res
+                  (:err msg) (set-error! msg)
+                  (:ok _)
+                    do
+                      swap! *store $ fn (st)
+                        fn-type $ Fn AppStore $ -> AppStore
+                        assoc st :busy? false
+                      load-finished-tasks! (:finished-page s) (:finished-query s)
+        'handle-delete-note! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-delete-note! (nid)
+            fn-type $ Fn Number (-> Unit) (:features :io :js-ffi :state)
+            swap! *store $ fn (s)
+              fn-type $ Fn AppStore $ -> AppStore
+              -> s (assoc :busy? true) (assoc :error-msg None)
+            render-app!
+            api/delete-note! nid $ fn (res)
+              fn-type $ Fn (Result Bool String) (-> Unit) (:features :io :js-ffi :state)
+              match res
+                (:err msg) (set-error! msg)
+                (:ok _) (load-notes!)
+        'handle-delete-task! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-delete-task! (tid)
+            fn-type $ Fn Number (-> Unit) (:features :io :js-ffi :state)
+            swap! *store $ fn (s)
+              fn-type $ Fn AppStore $ -> AppStore
+              -> s (assoc :busy? true) (assoc :error-msg None)
+            render-app!
+            api/delete-task! tid $ fn (res)
+              fn-type $ Fn (Result Bool String) (-> Unit) (:features :io :js-ffi :state)
+              match res
+                (:err msg) (set-error! msg)
+                (:ok _) (load-tasks!)
+        'handle-finish-task! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-finish-task! (tid)
+            fn-type $ Fn Number (-> Unit) (:features :io :js-ffi :state)
+            let
+                payload $ JsonValue :object $ {}
+                  |status $ JsonValue :string |finished
+              swap! *store $ fn (s)
+                fn-type $ Fn AppStore $ -> AppStore
+                -> s (assoc :busy? true) (assoc :error-msg None)
+              render-app!
+              api/update-task! tid payload $ fn (res)
+                fn-type $ Fn (Result app.wasi.domain/TaskRecord String) (-> Unit) (:features :io :js-ffi :state)
+                match res
+                  (:err msg) (set-error! msg)
+                  (:ok _) (load-tasks!)
+        'handle-logout! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-logout! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            swap! *store $ fn (s)
+              fn-type $ Fn AppStore $ -> AppStore
+              assoc s :busy? true
+            render-app!
+            api/submit-logout! $ fn (_res)
+              fn-type $ Fn (Result Bool String) (-> Unit) (:features :io :js-ffi :state)
+              reset! *store $ assoc initial-store :loading? false
+              render-app!
+              , &unit
+        'handle-reopen-task! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-reopen-task! (tid)
+            fn-type $ Fn Number (-> Unit) (:features :io :js-ffi :state)
+            let
+                s @*store
+                payload $ JsonValue :object $ {}
+                  |status $ JsonValue :string |working
+              swap! *store $ fn (st)
+                fn-type $ Fn AppStore $ -> AppStore
+                -> st (assoc :busy? true) (assoc :error-msg None)
+              render-app!
+              api/update-task! tid payload $ fn (res)
+                fn-type $ Fn (Result app.wasi.domain/TaskRecord String) (-> Unit) (:features :io :js-ffi :state)
+                match res
+                  (:err msg) (set-error! msg)
+                  (:ok _)
+                    do (load-tasks!)
+                      load-finished-tasks! (:finished-page s) (:finished-query s)
+        'handle-save-edit-note! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-save-edit-note! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            let
+                s @*store
+              match (:editing-note-id s)
+                (:none) &unit
+                (:some nid)
+                  let
+                      text $ .trim (:editing-note-text s) "| "
+                    if (.empty? text) (set-error! "|笔记内容不能为空")
+                      do
+                        swap! *store $ fn (st)
+                          fn-type $ Fn AppStore $ -> AppStore
+                          -> st (assoc :busy? true) (assoc :error-msg None)
+                        render-app!
+                        api/update-note! nid text $ fn (res)
+                          fn-type $ Fn (Result app.wasi.domain/NoteRecord String) (-> Unit) (:features :io :js-ffi :state)
+                          match res
+                            (:err msg) (set-error! msg)
+                            (:ok _)
+                              do
+                                swap! *store $ fn (st)
+                                  fn-type $ Fn AppStore $ -> AppStore
+                                  -> st (assoc :editing-note-id None) (assoc :editing-note-text |)
+                                load-notes!
+        'handle-save-edit-task! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-save-edit-task! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            let
+                s @*store
+              match (:editing-task-id s)
+                (:none) &unit
+                (:some tid)
+                  let
+                      text $ .trim (:editing-task-text s) "| "
+                      detail $ :editing-task-detail s
+                    if (.empty? text) (set-error! "|任务标题不能为空")
+                      let
+                          payload $ JsonValue :object $ {}
+                            |text $ JsonValue :string text
+                            |detail $ JsonValue :string detail
+                        swap! *store $ fn (st)
+                          fn-type $ Fn AppStore $ -> AppStore
+                          -> st (assoc :busy? true) (assoc :error-msg None)
+                        render-app!
+                        api/update-task! tid payload $ fn (res)
+                          fn-type $ Fn (Result app.wasi.domain/TaskRecord String) (-> Unit) (:features :io :js-ffi :state)
+                          match res
+                            (:err msg) (set-error! msg)
+                            (:ok _)
+                              do
+                                swap! *store $ fn (st)
+                                  fn-type $ Fn AppStore $ -> AppStore
+                                  -> st (assoc :editing-task-id None) (assoc :editing-task-text |) (assoc :editing-task-detail |)
+                                load-tasks!
+        'handle-submit-auth! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-submit-auth! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            let
+                s @*store
+              swap! *store $ fn (st)
+                fn-type $ Fn AppStore $ -> AppStore
+                -> st (assoc :busy? true) (assoc :error-msg None) (assoc :notice-msg None)
+              render-app!
+              api/submit-auth! (:auth-mode s) (:auth-username s) (:auth-password s) (:auth-invite-code s) (:auth-nickname s)
+                fn (res)
+                  fn-type $ Fn (Result AuthUser String) (-> Unit) (:features :io :js-ffi :state)
+                  match res
+                    (:err msg) (set-error! msg)
+                    (:ok user)
+                      on-authenticated! user $ Some "|欢迎回来"
+        'handle-submit-new-note! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-submit-new-note! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            let
+                text $ .trim (:new-note-text @*store) "| "
+              if (.empty? text) &unit $ do
+                swap! *store $ fn (s)
+                  fn-type $ Fn AppStore $ -> AppStore
+                  -> s (assoc :busy? true) (assoc :error-msg None)
+                render-app!
+                api/create-note! text $ fn (res)
+                  fn-type $ Fn (Result app.wasi.domain/NoteRecord String) (-> Unit) (:features :io :js-ffi :state)
+                  match res
+                    (:err msg) (set-error! msg)
+                    (:ok _)
+                      do
+                        swap! *store $ fn (s)
+                          fn-type $ Fn AppStore $ -> AppStore
+                          assoc s :new-note-text |
+                        load-notes!
+        'handle-submit-new-task! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-submit-new-task! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            let
+                text $ .trim (:new-task-text @*store) "| "
+              if (.empty? text) &unit $ do
+                swap! *store $ fn (s)
+                  fn-type $ Fn AppStore $ -> AppStore
+                  -> s (assoc :busy? true) (assoc :error-msg None)
+                render-app!
+                api/create-task! text | false $ fn (res)
+                  fn-type $ Fn (Result app.wasi.domain/TaskRecord String) (-> Unit) (:features :io :js-ffi :state)
+                  match res
+                    (:err msg) (set-error! msg)
+                    (:ok _)
+                      do
+                        swap! *store $ fn (s)
+                          fn-type $ Fn AppStore $ -> AppStore
+                          assoc s :new-task-text |
+                        load-tasks!
+        'handle-toggle-pending-task! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-toggle-pending-task! (tid next-pending)
+            fn-type $ Fn Number Bool (-> Unit) (:features :io :js-ffi :state)
+            let
+                payload $ JsonValue :object $ {}
+                  |pending $ JsonValue :bool next-pending
+              swap! *store $ fn (s)
+                fn-type $ Fn AppStore $ -> AppStore
+                -> s (assoc :busy? true) (assoc :error-msg None)
+              render-app!
+              api/update-task! tid payload $ fn (res)
+                fn-type $ Fn (Result app.wasi.domain/TaskRecord String) (-> Unit) (:features :io :js-ffi :state)
+                match res
+                  (:err msg) (set-error! msg)
+                  (:ok _) (load-tasks!)
+        'handle-touch-task! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-touch-task! (tid)
+            fn-type $ Fn Number (-> Unit) (:features :io :js-ffi :state)
+            let
+                payload $ JsonValue :object $ {}
+                  |touch $ JsonValue :bool true
+              swap! *store $ fn (s)
+                fn-type $ Fn AppStore $ -> AppStore
+                -> s (assoc :busy? true) (assoc :error-msg None)
+              render-app!
+              api/update-task! tid payload $ fn (res)
+                fn-type $ Fn (Result app.wasi.domain/TaskRecord String) (-> Unit) (:features :io :js-ffi :state)
+                match res
+                  (:err msg) (set-error! msg)
+                  (:ok _) (load-tasks!)
+        'load-finished-tasks! $ %{} 'CodeEntry $ :code
+          quote $ defn load-finished-tasks! (page q)
+            fn-type $ Fn Number String (-> Unit) (:features :io :js-ffi :state)
+            let
+                limit $ :finished-limit @*store
+              swap! *store $ fn (s)
+                fn-type $ Fn AppStore $ -> AppStore
+                -> s (assoc :finished-loading? true) (assoc :finished-page page) (assoc :finished-query q)
+              render-app!
+              api/fetch-finished-tasks! page limit q $ fn (res)
+                fn-type $ Fn (Result app.wasi.domain/FinishedTasksPage String) (-> Unit) (:features :io :js-ffi :state)
+                match res
+                  (:err msg) (set-error! msg)
+                  (:ok pg)
+                    do
+                      swap! *store $ fn (s)
+                        fn-type $ Fn AppStore $ -> AppStore
+                        -> s
+                          assoc :finished-tasks $ :tasks pg
+                          assoc :finished-total $ :total pg
+                          assoc :finished-page $ :page pg
+                          assoc :finished-limit $ :limit pg
+                          assoc :finished-loading? false
+                      render-app!
+                      , &unit
+        'load-health! $ %{} 'CodeEntry $ :code
+          quote $ defn load-health! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            api/fetch-health! $ fn (res)
+              fn-type $ Fn (Result app.wasi.domain/HealthInfo String) (-> Unit) (:features :io :js-ffi :state)
+              match res
+                (:err _) &unit
+                (:ok h)
+                  do
+                    swap! *store $ fn (s)
+                      fn-type $ Fn AppStore $ -> AppStore
+                      assoc s :health $ Some h
+                    render-app!
+                    , &unit
+        'load-notes! $ %{} 'CodeEntry $ :code
+          quote $ defn load-notes! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            api/fetch-notes! $ fn (res)
+              fn-type $ Fn
+                Result (List app.wasi.domain/NoteRecord) String
+                -> Unit
+                :features :io :js-ffi :state
+              match res
+                (:err msg) (set-error! msg)
+                (:ok notes)
+                  do
+                    swap! *store $ fn (s)
+                      fn-type $ Fn AppStore $ -> AppStore
+                      -> s (assoc :notes notes) (assoc :busy? false)
+                    render-app!
+                    , &unit
+        'load-tasks! $ %{} 'CodeEntry $ :code
+          quote $ defn load-tasks! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            api/fetch-tasks! $ fn (res)
+              fn-type $ Fn
+                Result (List app.wasi.domain/TaskRecord) String
+                -> Unit
+                :features :io :js-ffi :state
+              match res
+                (:err msg) (set-error! msg)
+                (:ok tasks)
+                  do
+                    swap! *store $ fn (s)
+                      fn-type $ Fn AppStore $ -> AppStore
+                      -> s (assoc :tasks tasks) (assoc :busy? false)
+                    render-app!
+                    , &unit
+        'main! $ %{} 'CodeEntry $ :code
+          quote $ defn main! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            render-app!
+            bootstrap-session!
+        'mount-target $ %{} 'CodeEntry $ :code
+          quote $ defn mount-target ()
+            fn-type $ Fn (-> DomElement) (:features :js-ffi)
+            match (query-selector |#app)
+              (:some el) el
+              (:none) (raise "|Missing #app mount element")
+        'on-authenticated! $ %{} 'CodeEntry $ :code
+          quote $ defn on-authenticated! (user notice)
+            fn-type $ Fn AuthUser (Option String) (-> Unit) (:features :io :js-ffi :state)
+            swap! *store $ fn (s)
+              fn-type $ Fn AppStore $ -> AppStore
+              -> s (assoc :loading? false) (assoc :busy? false)
+                assoc :user $ Some user
+                assoc :auth-password |
+                assoc :error-msg None
+                assoc :notice-msg notice
+            render-app!
+            load-tasks!
+            load-notes!
+            load-health!
+        'reload! $ %{} 'CodeEntry $ :code
+          quote $ defn reload! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            clear-cache!
+            render-app!
+            , &unit
+        'render-app! $ %{} 'CodeEntry $ :code
+          quote $ defn render-app! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            render-with! (mount-target)
+              fn () $ comp-app @*store
+              , dispatch!
+            , &unit
+        'set-error! $ %{} 'CodeEntry $ :code
+          quote $ defn set-error! (msg)
+            fn-type $ Fn String (-> Unit) (:features :io :js-ffi :state)
+            swap! *store $ fn (s)
+              fn-type $ Fn AppStore $ -> AppStore
+              -> s (assoc :busy? false) (assoc :finished-loading? false)
+                assoc :error-msg $ Some msg
+                assoc :notice-msg None
+            render-app!
+            , &unit
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.wasi.web $ :require
+          app.wasi.domain :refer $ AuthUser
+          app.wasi.web-api :as api
+          app.wasi.web-types :refer $ AppStore TabKind WebOp apply-draft-op initial-store
+          app.wasi.web-ui :refer $ comp-app
+          respo.core :refer $ clear-cache! render-with!
+          respo.dom :refer $ DomElement
+          respo.ffi.browser :refer $ query-selector
+    'app.wasi.web-api $ %{} 'FileEntry
+      :defs $ {}
+        'create-note! $ %{} 'CodeEntry $ :code
+          quote $ defn create-note! (text on-done!)
+            fn-type $ Fn String
+              Fn (Result NoteRecord String) (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            let
+                payload $ JsonValue :object $ {}
+                  |text $ JsonValue :string text
+              ajax/post-json! |/api/notes payload $ fn (res)
+                fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+                on-done! $ match res
+                  (:err err)
+                    Result :err $ :message err
+                  (:ok doc)
+                    let?
+                        obj $ expect-json-object doc
+                      match (.get obj |note)
+                        (:none) (Result :err "|missing note in create response")
+                        (:some n-doc) (json->note n-doc)
+        'create-task! $ %{} 'CodeEntry $ :code
+          quote $ defn create-task! (text detail pending on-done!)
+            fn-type $ Fn String String Bool
+              Fn (Result TaskRecord String) (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            let
+                payload $ JsonValue :object $ {}
+                  |text $ JsonValue :string text
+                  |detail $ JsonValue :string detail
+                  |pending $ JsonValue :bool pending
+              ajax/post-json! |/api/tasks payload $ fn (res)
+                fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+                on-done! $ match res
+                  (:err err)
+                    Result :err $ :message err
+                  (:ok doc)
+                    let?
+                        obj $ expect-json-object doc
+                      match (.get obj |task)
+                        (:none) (Result :err "|missing task in create response")
+                        (:some t-doc) (json->task t-doc)
+        'delete-note! $ %{} 'CodeEntry $ :code
+          quote $ defn delete-note! (id on-done!)
+            fn-type $ Fn Number
+              Fn (Result Bool String) (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            ajax/delete-json! (str |/api/notes/ id)
+              fn (res)
+                fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+                on-done! $ match res
+                  (:err err)
+                    Result :err $ :message err
+                  (:ok _) (Result :ok true)
+        'delete-task! $ %{} 'CodeEntry $ :code
+          quote $ defn delete-task! (id on-done!)
+            fn-type $ Fn Number
+              Fn (Result Bool String) (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            ajax/delete-json! (str |/api/tasks/ id)
+              fn (res)
+                fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+                on-done! $ match res
+                  (:err err)
+                    Result :err $ :message err
+                  (:ok _) (Result :ok true)
+        'encode-query-val $ %{} 'CodeEntry $ :code
+          quote $ defn encode-query-val (s)
+            fn-type $ Fn String $ -> String
+            -> s (.replace |% |%25) (.replace |& |%26) (.replace |= |%3D) (.replace |# |%23) (.replace |+ |%2B) (.replace |? |%3F) (.replace "| " |%20)
+        'fetch-finished-tasks! $ %{} 'CodeEntry $ :code
+          quote $ defn fetch-finished-tasks! (page limit q on-done!)
+            fn-type $ Fn Number Number String
+              Fn (Result FinishedTasksPage String) (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            let
+                url $ str |/api/tasks/finished?page= page |&limit= limit |&q= $ encode-query-val q
+              ajax/get-json! url $ fn (res)
+                fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+                on-done! $ match res
+                  (:err err)
+                    Result :err $ :message err
+                  (:ok doc) (json->finished-tasks-page doc)
+        'fetch-health! $ %{} 'CodeEntry $ :code
+          quote $ defn fetch-health! (on-done!)
+            fn-type $ Fn
+              Fn (Result HealthInfo String) (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            ajax/get-json! |/health $ fn (res)
+              fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+              on-done! $ match res
+                (:err err)
+                  Result :err $ :message err
+                (:ok doc) (json->health-info doc)
+        'fetch-me! $ %{} 'CodeEntry $ :code
+          quote $ defn fetch-me! (on-done!)
+            fn-type $ Fn
+              Fn
+                Result (Option AuthUser) String
+                -> Unit
+                :features :io :js-ffi :state
+              -> Unit
+              :features :io :js-ffi :state
+            ajax/get-json! |/api/auth/me $ fn (res)
+              fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+              on-done! $ match res
+                (:err err)
+                  if
+                    = (:status err) 401
+                    Result :ok None
+                    Result :err $ :message err
+                (:ok doc)
+                  let?
+                      obj $ expect-json-object doc
+                    match (.get obj |user)
+                      (:none) (Result :ok None)
+                      (:some u-doc)
+                        match (json->auth-user u-doc)
+                          (:err msg) (Result :err msg)
+                          (:ok u)
+                            Result :ok $ Some u
+        'fetch-notes! $ %{} 'CodeEntry $ :code
+          quote $ defn fetch-notes! (on-done!)
+            fn-type $ Fn
+              Fn
+                Result (List NoteRecord) String
+                -> Unit
+                :features :io :js-ffi :state
+              -> Unit
+              :features :io :js-ffi :state
+            ajax/get-json! |/api/notes $ fn (res)
+              fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+              on-done! $ match res
+                (:err err)
+                  Result :err $ :message err
+                (:ok doc)
+                  let?
+                      obj $ expect-json-object doc
+                      arr $ json-req-array obj |notes
+                    json->notes-loop arr 0 (.len arr) ([])
+        'fetch-tasks! $ %{} 'CodeEntry $ :code
+          quote $ defn fetch-tasks! (on-done!)
+            fn-type $ Fn
+              Fn
+                Result (List TaskRecord) String
+                -> Unit
+                :features :io :js-ffi :state
+              -> Unit
+              :features :io :js-ffi :state
+            ajax/get-json! |/api/tasks $ fn (res)
+              fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+              on-done! $ match res
+                (:err err)
+                  Result :err $ :message err
+                (:ok doc)
+                  let?
+                      obj $ expect-json-object doc
+                      arr $ json-req-array obj |tasks
+                    json->tasks-loop arr 0 (.len arr) ([])
+        'submit-auth! $ %{} 'CodeEntry $ :code
+          quote $ defn submit-auth! (mode username password invite-code nickname on-done!)
+            fn-type $ Fn AuthMode String String String String
+              Fn (Result AuthUser String) (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            let
+                url $ match mode
+                  (:login) |/api/auth/login
+                  (:register) |/api/auth/register
+                payload $ match mode
+                  (:login)
+                    JsonValue :object $ {}
+                      |username $ JsonValue :string username
+                      |password $ JsonValue :string password
+                  (:register)
+                    JsonValue :object $ {}
+                      |username $ JsonValue :string username
+                      |password $ JsonValue :string password
+                      |invite_code $ JsonValue :string invite-code
+                      |nickname $ JsonValue :string nickname
+              ajax/post-json! url payload $ fn (res)
+                fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+                on-done! $ match res
+                  (:err err)
+                    Result :err $ :message err
+                  (:ok doc)
+                    let?
+                        obj $ expect-json-object doc
+                      match (.get obj |user)
+                        (:none) (Result :err "|missing user in auth response")
+                        (:some u-doc) (json->auth-user u-doc)
+        'submit-logout! $ %{} 'CodeEntry $ :code
+          quote $ defn submit-logout! (on-done!)
+            fn-type $ Fn
+              Fn (Result Bool String) (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            ajax/post-json! |/api/auth/logout
+              JsonValue :object $ {}
+              fn (res)
+                fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+                on-done! $ match res
+                  (:err err)
+                    Result :err $ :message err
+                  (:ok _) (Result :ok true)
+        'update-note! $ %{} 'CodeEntry $ :code
+          quote $ defn update-note! (id text on-done!)
+            fn-type $ Fn Number String
+              Fn (Result NoteRecord String) (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            let
+                payload $ JsonValue :object $ {}
+                  |text $ JsonValue :string text
+              ajax/put-json! (str |/api/notes/ id) payload $ fn (res)
+                fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+                on-done! $ match res
+                  (:err err)
+                    Result :err $ :message err
+                  (:ok doc)
+                    let?
+                        obj $ expect-json-object doc
+                      match (.get obj |note)
+                        (:none) (Result :err "|missing note in update response")
+                        (:some n-doc) (json->note n-doc)
+        'update-task! $ %{} 'CodeEntry $ :code
+          quote $ defn update-task! (id payload on-done!)
+            fn-type $ Fn Number JsonValue
+              Fn (Result TaskRecord String) (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            ajax/put-json! (str |/api/tasks/ id) payload $ fn (res)
+              fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+              on-done! $ match res
+                (:err err)
+                  Result :err $ :message err
+                (:ok doc)
+                  let?
+                      obj $ expect-json-object doc
+                    match (.get obj |task)
+                      (:none) (Result :err "|missing task in update response")
+                      (:some t-doc) (json->task t-doc)
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.wasi.web-api $ :require (js-ffi.ajax :as ajax)
+          app.wasi.domain :refer $ AuthUser FinishedTasksPage HealthInfo NoteRecord TaskRecord expect-json-object json->auth-user json->finished-tasks-page json->health-info json->note json->notes-loop json->task json->tasks-loop json-req-array
+          app.wasi.web-types :refer $ AuthMode
+    'app.wasi.web-types $ %{} 'FileEntry
+      :defs $ {}
+        'AppStore $ %{} 'CodeEntry
+          :code $ quote $ defstruct AppStore (:loading? Bool) (:busy? Bool)
+            :user $ Option AuthUser
+            :health $ Option HealthInfo
+            :tab TabKind
+            :auth-mode AuthMode
+            :auth-username String
+            :auth-password String
+            :auth-invite-code String
+            :auth-nickname String
+            :error-msg $ Option String
+            :notice-msg $ Option String
+            :tasks $ List TaskRecord
+            :task-filter TaskFilter
+            :new-task-text String
+            :editing-task-id $ Option Number
+            :editing-task-text String
+            :editing-task-detail String
+            :finished-tasks $ List TaskRecord
+            :finished-total Number
+            :finished-page Number
+            :finished-limit Number
+            :finished-query String
+            :finished-loading? Bool
+            :notes $ List NoteRecord
+            :new-note-text String
+            :editing-note-id $ Option Number
+            :editing-note-text String
+          :schema $ quote StructDef
+        'AuthMode $ %{} 'CodeEntry
+          :code $ quote $ defenum AuthMode (:login) (:register)
+          :schema $ quote EnumDef
+        'TabKind $ %{} 'CodeEntry
+          :code $ quote $ defenum TabKind (:tasks) (:history) (:notes) (:account)
+          :schema $ quote EnumDef
+        'TaskFilter $ %{} 'CodeEntry
+          :code $ quote $ defenum TaskFilter (:all) (:working) (:pending)
+          :schema $ quote EnumDef
+        'WebOp $ %{} 'CodeEntry
+          :code $ quote $ defenum WebOp (:set-auth-mode AuthMode) (:set-auth-username String) (:set-auth-password String) (:set-auth-invite-code String) (:set-auth-nickname String) (:submit-auth) (:logout) (:set-tab TabKind) (:dismiss-error) (:dismiss-notice) (:refresh-all) (:set-task-filter TaskFilter) (:set-new-task-text String) (:submit-new-task) (:finish-task Number) (:toggle-pending-task Number Bool) (:touch-task Number) (:start-edit-task TaskRecord) (:set-edit-task-text String) (:set-edit-task-detail String) (:save-edit-task) (:cancel-edit-task) (:delete-task Number) (:set-finished-query String) (:search-finished) (:goto-finished-page Number) (:reopen-task Number) (:delete-finished-task Number) (:set-new-note-text String) (:submit-new-note) (:start-edit-note NoteRecord) (:set-edit-note-text String) (:save-edit-note) (:cancel-edit-note) (:delete-note Number)
+          :schema $ quote EnumDef
+        'apply-draft-op $ %{} 'CodeEntry $ :code
+          quote $ defn apply-draft-op (store op)
+            fn-type $ Fn AppStore WebOp $ -> AppStore
+            match op
+              (:set-auth-mode m)
+                -> store (assoc :auth-mode m) (assoc :error-msg None) (assoc :notice-msg None)
+              (:set-auth-username v) (assoc store :auth-username v)
+              (:set-auth-password v) (assoc store :auth-password v)
+              (:set-auth-invite-code v) (assoc store :auth-invite-code v)
+              (:set-auth-nickname v) (assoc store :auth-nickname v)
+              (:set-tab t)
+                -> store (assoc :tab t) (assoc :error-msg None)
+              (:dismiss-error) (assoc store :error-msg None)
+              (:dismiss-notice) (assoc store :notice-msg None)
+              (:set-task-filter f) (assoc store :task-filter f)
+              (:set-new-task-text v) (assoc store :new-task-text v)
+              (:start-edit-task task)
+                -> store
+                  assoc :editing-task-id $ Some $ :id task
+                  assoc :editing-task-text $ :text task
+                  assoc :editing-task-detail $ :detail task
+                  assoc :error-msg None
+              (:set-edit-task-text v) (assoc store :editing-task-text v)
+              (:set-edit-task-detail v) (assoc store :editing-task-detail v)
+              (:cancel-edit-task)
+                -> store (assoc :editing-task-id None) (assoc :editing-task-text |) (assoc :editing-task-detail |)
+              (:set-finished-query v) (assoc store :finished-query v)
+              (:set-new-note-text v) (assoc store :new-note-text v)
+              (:start-edit-note note)
+                -> store
+                  assoc :editing-note-id $ Some $ :id note
+                  assoc :editing-note-text $ :text note
+                  assoc :error-msg None
+              (:set-edit-note-text v) (assoc store :editing-note-text v)
+              (:cancel-edit-note)
+                -> store (assoc :editing-note-id None) (assoc :editing-note-text |)
+              _ store
+        'initial-store $ %{} 'CodeEntry $ :code
+          quote $ def initial-store $ AppStore :loading? true :busy? false :user None :health None :tab (TabKind :tasks) :auth-mode (AuthMode :login) :auth-username | :auth-password | :auth-invite-code | :auth-nickname | :error-msg None :notice-msg None :tasks ([]) :task-filter (TaskFilter :all) :new-task-text | :editing-task-id None :editing-task-text | :editing-task-detail | :finished-tasks ([]) :finished-total 0 :finished-page 0 :finished-limit 50 :finished-query | :finished-loading? false :notes ([]) :new-note-text | :editing-note-id None :editing-note-text |
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.wasi.web-types $ :require
+          app.wasi.domain :refer $ AuthUser HealthInfo NoteRecord TaskRecord
+    'app.wasi.web-ui $ %{} 'FileEntry
+      :defs $ {}
+        'build-active-task-cards-loop $ %{} 'CodeEntry $ :code
+          quote $ defn build-active-task-cards-loop (tasks store i n acc)
+            fn-type $ Fn (List TaskRecord) AppStore Number Number (List ChildPair)
+              -> $ List ChildPair
+              :features :js-ffi
+            if (>= i n) acc $ match (.get tasks i)
+              (:none) acc
+              (:some t)
+                recur tasks store (+ i 1) n $ .append acc $ keyed-element
+                  str |t- $ :id t
+                  comp-active-task-card t store
+        'build-finished-cards-loop $ %{} 'CodeEntry $ :code
+          quote $ defn build-finished-cards-loop (tasks store i n acc)
+            fn-type $ Fn (List TaskRecord) AppStore Number Number (List ChildPair)
+              -> $ List ChildPair
+              :features :js-ffi
+            if (>= i n) acc $ match (.get tasks i)
+              (:none) acc
+              (:some t)
+                recur tasks store (+ i 1) n $ .append acc $ keyed-element
+                  str |f- $ :id t
+                  comp-finished-task-card t store
+        'build-note-cards-loop $ %{} 'CodeEntry $ :code
+          quote $ defn build-note-cards-loop (notes store i n acc)
+            fn-type $ Fn (List NoteRecord) AppStore Number Number (List ChildPair)
+              -> $ List ChildPair
+              :features :js-ffi
+            if (>= i n) acc $ match (.get notes i)
+              (:none) acc
+              (:some note)
+                recur notes store (+ i 1) n $ .append acc $ keyed-element
+                  str |n- $ :id note
+                  comp-note-card note store
+        'comp-account-tab $ %{} 'CodeEntry $ :code
+          quote $ defn comp-account-tab (store user)
+            fn-type $ Fn AppStore AuthUser (-> Element) (:features :js-ffi)
+            let
+                busy? $ :busy? store
+                db-status $ match (:health store)
+                  (:none) "|检查中..."
+                  (:some h)
+                    if (:db-ok h)
+                      str "|正常 (v" (:db-version h) "|)"
+                      , "|异常"
+              div
+                {} $ :class-name |composer-card
+                div
+                  {} $ :class-name |account-row
+                  span $ {} (:class-name |account-k) (:inner-text "|用户名")
+                  span $ {} (:class-name |account-v)
+                    :inner-text $ :username user
+                div
+                  {} $ :class-name |account-row
+                  span $ {} (:class-name |account-k) (:inner-text "|昵称")
+                  span $ {} (:class-name |account-v)
+                    :inner-text $ :nickname user
+                div
+                  {} $ :class-name |account-row
+                  span $ {} (:class-name |account-k) (:inner-text "|进行中任务")
+                  span $ {} (:class-name |account-v)
+                    :inner-text $ str $ .len (:tasks store)
+                div
+                  {} $ :class-name |account-row
+                  span $ {} (:class-name |account-k) (:inner-text "|笔记数")
+                  span $ {} (:class-name |account-v)
+                    :inner-text $ str $ .len (:notes store)
+                div
+                  {} $ :class-name |account-row
+                  span $ {} (:class-name |account-k) (:inner-text "|服务状态")
+                  span $ {} (:class-name |account-v) (:inner-text db-status)
+                div
+                  {} (:class-name |edit-actions)
+                    :style $ {} $ :padding-top |6px
+                  button $ {} (:class-name "|btn btn-danger btn-sm") (:disabled busy?) (:inner-text "|退出登录")
+                    :on-click $ on-op $ WebOp :logout
+        'comp-active-task-card $ %{} 'CodeEntry $ :code
+          quote $ defn comp-active-task-card (task store)
+            fn-type $ Fn TaskRecord AppStore (-> Element) (:features :js-ffi)
+            let
+                tid $ :id task
+                pending? $ :pending task
+                busy? $ :busy? store
+                editing? $ match (:editing-task-id store)
+                  (:none) false
+                  (:some eid) (= eid tid)
+                detail $ :detail task
+              div
+                {} $ :class-name $ if pending? "|item-card item-card-pending" |item-card
+                if editing?
+                  div
+                    {} $ :class-name |edit-box
+                    input $ {} (:class-name |input) (:placeholder "|任务标题...")
+                      :value $ :editing-task-text store
+                      :on-input $ fn (e d!)
+                        fn-type $ Fn RespoEvent
+                          Fn WebOp (-> Unit) (:features :io :state)
+                          -> Unit
+                          :features :io :js-ffi :state
+                        d! $ WebOp :set-edit-task-text $ read-event-value e
+                    textarea $ {} (:class-name |textarea) (:placeholder "|补充详情（可选）...")
+                      :value $ :editing-task-detail store
+                      :on-input $ fn (e d!)
+                        fn-type $ Fn RespoEvent
+                          Fn WebOp (-> Unit) (:features :io :state)
+                          -> Unit
+                          :features :io :js-ffi :state
+                        d! $ WebOp :set-edit-task-detail $ read-event-value e
+                    div
+                      {} $ :class-name |edit-actions
+                      button $ {} (:class-name "|btn btn-sm") (:disabled busy?) (:inner-text "|取消")
+                        :on-click $ on-op $ WebOp :cancel-edit-task
+                      button $ {} (:class-name "|btn btn-primary btn-sm") (:disabled busy?) (:inner-text "|保存")
+                        :on-click $ on-op $ WebOp :save-edit-task
+                  div
+                    {} $ :class-name |edit-box
+                    div $ {} (:class-name |item-text)
+                      :inner-text $ :text task
+                    if (.empty? detail)
+                      span $ {}
+                      div $ {} (:class-name |item-detail) (:inner-text detail)
+                div
+                  {} $ :class-name |item-footer
+                  div
+                    {} $ :class-name |item-meta
+                    if pending?
+                      span $ {} (:class-name |pending-tag) (:inner-text "|挂起")
+                      span $ {}
+                    span $ {} $ :inner-text
+                      format-time-ms $ :touched-at-ms task
+                  div
+                    {} $ :class-name |item-actions
+                    button $ {} (:class-name "|ghost-btn ghost-btn-done") (:disabled busy?) (:inner-text "|完成")
+                      :on-click $ on-op $ WebOp :finish-task tid
+                    button $ {} (:class-name |ghost-btn) (:disabled busy?)
+                      :inner-text $ if pending? "|恢复" "|挂起"
+                      :on-click $ on-op $ WebOp :toggle-pending-task tid (not pending?)
+                    button $ {} (:class-name |ghost-btn) (:disabled busy?) (:inner-text "|顶置")
+                      :on-click $ on-op $ WebOp :touch-task tid
+                    if editing?
+                      span $ {}
+                      button $ {} (:class-name |ghost-btn) (:disabled busy?) (:inner-text "|编辑")
+                        :on-click $ on-op $ WebOp :start-edit-task task
+                    button $ {} (:class-name "|ghost-btn ghost-btn-danger") (:disabled busy?) (:inner-text "|删除")
+                      :on-click $ on-op $ WebOp :delete-task tid
+        'comp-app $ %{} 'CodeEntry
+          :code $ quote $ defcomp comp-app (store)
+            cond
+                :loading? store
+                div $ {} (:class-name |empty-state) (:inner-text "|正在连接 Timegrass...")
+              true $ match (:user store)
+                (:none) (comp-auth-panel store)
+                (:some user) (comp-workspace store user)
+          :schema $ quote $ Fn AppStore (-> Component) (:features :js-ffi)
+        'comp-auth-panel $ %{} 'CodeEntry $ :code
+          quote $ defn comp-auth-panel (store)
+            fn-type $ Fn AppStore (-> Element) (:features :js-ffi)
+            let
+                mode $ :auth-mode store
+                register? $ match mode
+                  (:login) false
+                  (:register) true
+                busy? $ :busy? store
+              div
+                {} $ :class-name |auth-shell
+                div
+                  {} $ :class-name |auth-card
+                  div
+                    {} $ :class-name |auth-hero
+                    span $ {} $ :class-name |auth-logo
+                    div $ {} (:class-name |auth-title) (:inner-text |Timegrass)
+                    div $ {} (:class-name |auth-sub) (:inner-text "|时间流逝，任务如草生长")
+                  div
+                    {} $ :class-name |segmented
+                    button $ {}
+                      :class-name $ if register? |seg-btn "|seg-btn seg-btn-active"
+                      :inner-text "|登录"
+                      :on-click $ on-op $ WebOp :set-auth-mode (AuthMode :login)
+                    button $ {}
+                      :class-name $ if register? "|seg-btn seg-btn-active" |seg-btn
+                      :inner-text "|注册"
+                      :on-click $ on-op $ WebOp :set-auth-mode (AuthMode :register)
+                  comp-banners store
+                  div
+                    {} $ :class-name |field
+                    span $ {} (:class-name |field-label) (:inner-text "|用户名")
+                    input $ {} (:class-name |input) (:placeholder "|输入用户名")
+                      :value $ :auth-username store
+                      :on-input $ fn (e d!)
+                        fn-type $ Fn RespoEvent
+                          Fn WebOp (-> Unit) (:features :io :state)
+                          -> Unit
+                          :features :io :js-ffi :state
+                        d! $ WebOp :set-auth-username $ read-event-value e
+                  div
+                    {} $ :class-name |field
+                    span $ {} (:class-name |field-label) (:inner-text "|密码")
+                    input $ {} (:class-name |input) (:type |password) (:placeholder "|输入密码")
+                      :value $ :auth-password store
+                      :on-input $ fn (e d!)
+                        fn-type $ Fn RespoEvent
+                          Fn WebOp (-> Unit) (:features :io :state)
+                          -> Unit
+                          :features :io :js-ffi :state
+                        d! $ WebOp :set-auth-password $ read-event-value e
+                  if register?
+                    div
+                      {} $ :class-name |field
+                      span $ {} (:class-name |field-label) (:inner-text "|邀请码")
+                      input $ {} (:class-name |input) (:placeholder "|请输入邀请码")
+                        :value $ :auth-invite-code store
+                        :on-input $ fn (e d!)
+                          fn-type $ Fn RespoEvent
+                            Fn WebOp (-> Unit) (:features :io :state)
+                            -> Unit
+                            :features :io :js-ffi :state
+                          d! $ WebOp :set-auth-invite-code $ read-event-value e
+                    span $ {}
+                  if register?
+                    div
+                      {} $ :class-name |field
+                      span $ {} (:class-name |field-label) (:inner-text "|昵称（可选）")
+                      input $ {} (:class-name |input) (:placeholder "|展示名称")
+                        :value $ :auth-nickname store
+                        :on-input $ fn (e d!)
+                          fn-type $ Fn RespoEvent
+                            Fn WebOp (-> Unit) (:features :io :state)
+                            -> Unit
+                            :features :io :js-ffi :state
+                          d! $ WebOp :set-auth-nickname $ read-event-value e
+                    span $ {}
+                  button $ {} (:class-name "|btn btn-primary") (:disabled busy?)
+                    :inner-text $ if busy? "|提交中..." $ if register? "|注册并进入" "|登录"
+                    :on-click $ on-op $ WebOp :submit-auth
+        'comp-banners $ %{} 'CodeEntry $ :code
+          quote $ defn comp-banners (store)
+            fn-type $ Fn AppStore (-> Element) (:features :js-ffi)
+            div ({})
+              match (:error-msg store)
+                (:none)
+                  span $ {}
+                (:some msg)
+                  div
+                    {} $ :class-name "|banner banner-err"
+                    span $ {} $ :inner-text msg
+                    button $ {} (:class-name |ghost-btn) (:inner-text "|关闭")
+                      :on-click $ on-op $ WebOp :dismiss-error
+              match (:notice-msg store)
+                (:none)
+                  span $ {}
+                (:some msg)
+                  div
+                    {} $ :class-name "|banner banner-ok"
+                    span $ {} $ :inner-text msg
+                    button $ {} (:class-name |ghost-btn) (:inner-text "|关闭")
+                      :on-click $ on-op $ WebOp :dismiss-notice
+        'comp-finished-task-card $ %{} 'CodeEntry $ :code
+          quote $ defn comp-finished-task-card (task store)
+            fn-type $ Fn TaskRecord AppStore (-> Element) (:features :js-ffi)
+            let
+                tid $ :id task
+                busy? $ :busy? store
+                detail $ :detail task
+              div
+                {} $ :class-name |item-card
+                div $ {} (:class-name |item-text)
+                  :inner-text $ :text task
+                if (.empty? detail)
+                  span $ {}
+                  div $ {} (:class-name |item-detail) (:inner-text detail)
+                div
+                  {} $ :class-name |item-footer
+                  div
+                    {} $ :class-name |item-meta
+                    span $ {} $ :inner-text
+                      str "|完成于 " $ format-time-ms $ :finished-at-ms task
+                  div
+                    {} $ :class-name |item-actions
+                    button $ {} (:class-name "|ghost-btn ghost-btn-done") (:disabled busy?) (:inner-text "|重开")
+                      :on-click $ on-op $ WebOp :reopen-task tid
+                    button $ {} (:class-name "|ghost-btn ghost-btn-danger") (:disabled busy?) (:inner-text "|删除")
+                      :on-click $ on-op $ WebOp :delete-finished-task tid
+        'comp-history-tab $ %{} 'CodeEntry $ :code
+          quote $ defn comp-history-tab (store)
+            fn-type $ Fn AppStore (-> Element) (:features :js-ffi)
+            let
+                tasks $ :finished-tasks store
+                total $ :finished-total store
+                page $ :finished-page store
+                limit $ :finished-limit store
+                total-pages $ if (<= total 0) 1 $ + 1
+                  floor $ / (- total 1) limit
+                loading? $ :finished-loading? store
+                cards $ build-finished-cards-loop tasks store 0 (.len tasks) ([])
+              div
+                {} $ :class-name |card-list
+                div
+                  {} $ :class-name |composer-card
+                  div
+                    {} $ :class-name |composer-row
+                    input $ {} (:class-name |input) (:placeholder "|筛选历史任务...")
+                      :value $ :finished-query store
+                      :on-input $ fn (e d!)
+                        fn-type $ Fn RespoEvent
+                          Fn WebOp (-> Unit) (:features :io :state)
+                          -> Unit
+                          :features :io :js-ffi :state
+                        d! $ WebOp :set-finished-query $ read-event-value e
+                    button $ {} (:class-name "|btn btn-primary") (:disabled loading?) (:inner-text "|搜索")
+                      :on-click $ on-op $ WebOp :search-finished
+                div
+                  {} $ :class-name |toolbar
+                  span $ {} (:class-name |count-text)
+                    :inner-text $ str "|共 " total "| 条已完成"
+                  span $ {} (:class-name |count-text)
+                    :inner-text $ str "|第 " (+ page 1) |/ total-pages "| 页"
+                cond
+                  loading? $ div $ {} (:class-name |empty-state) (:inner-text "|正在加载历史任务...")
+                  (.empty? tasks)
+                    div $ {} (:class-name |empty-state) (:inner-text "|没有匹配的历史任务")
+                  true $ keyed->
+                    div $ {} $ :class-name |card-list
+                    , cards
+                div
+                  {} $ :class-name |pager
+                  button $ {} (:class-name "|btn btn-sm")
+                    :disabled $ or loading? $ <= page 0
+                    :inner-text "|上一页"
+                    :on-click $ on-op $ WebOp :goto-finished-page (- page 1)
+                  span $ {} (:class-name |pager-info)
+                    :inner-text $ str "|第 " (+ page 1) |/ total-pages "| 页"
+                  button $ {} (:class-name "|btn btn-sm")
+                    :disabled $ or loading? $ >= (+ page 1) total-pages
+                    :inner-text "|下一页"
+                    :on-click $ on-op $ WebOp :goto-finished-page (+ page 1)
+        'comp-mobile-tabbar $ %{} 'CodeEntry $ :code
+          quote $ defn comp-mobile-tabbar (store)
+            fn-type $ Fn AppStore (-> Element) (:features :js-ffi)
+            let
+                cur-tab $ :tab store
+                active-cnt $ .len $ :tasks store
+                notes-cnt $ .len $ :notes store
+              div
+                {} $ :class-name |mobile-tabbar
+                button
+                  {}
+                    :class-name $ if
+                      tab-eq? cur-tab $ TabKind :tasks
+                      , "|tab-btn tab-btn-active" |tab-btn
+                    :on-click $ on-op $ WebOp :set-tab (TabKind :tasks)
+                  span $ {} (:class-name |tab-icon)
+                    :inner-text $ str active-cnt
+                  span $ {} $ :inner-text "|进行中"
+                button
+                  {}
+                    :class-name $ if
+                      tab-eq? cur-tab $ TabKind :history
+                      , "|tab-btn tab-btn-active" |tab-btn
+                    :on-click $ on-op $ WebOp :set-tab (TabKind :history)
+                  span $ {} (:class-name |tab-icon) (:inner-text "|历")
+                  span $ {} $ :inner-text "|历史"
+                button
+                  {}
+                    :class-name $ if
+                      tab-eq? cur-tab $ TabKind :notes
+                      , "|tab-btn tab-btn-active" |tab-btn
+                    :on-click $ on-op $ WebOp :set-tab (TabKind :notes)
+                  span $ {} (:class-name |tab-icon)
+                    :inner-text $ str notes-cnt
+                  span $ {} $ :inner-text "|笔记"
+                button
+                  {}
+                    :class-name $ if
+                      tab-eq? cur-tab $ TabKind :account
+                      , "|tab-btn tab-btn-active" |tab-btn
+                    :on-click $ on-op $ WebOp :set-tab (TabKind :account)
+                  span $ {} (:class-name |tab-icon) (:inner-text "|我")
+                  span $ {} $ :inner-text "|账号"
+        'comp-note-card $ %{} 'CodeEntry $ :code
+          quote $ defn comp-note-card (note store)
+            fn-type $ Fn NoteRecord AppStore (-> Element) (:features :js-ffi)
+            let
+                nid $ :id note
+                busy? $ :busy? store
+                editing? $ match (:editing-note-id store)
+                  (:none) false
+                  (:some eid) (= eid nid)
+              div
+                {} $ :class-name |item-card
+                if editing?
+                  div
+                    {} $ :class-name |edit-box
+                    textarea $ {} (:class-name |textarea) (:placeholder "|编辑笔记内容...")
+                      :value $ :editing-note-text store
+                      :on-input $ fn (e d!)
+                        fn-type $ Fn RespoEvent
+                          Fn WebOp (-> Unit) (:features :io :state)
+                          -> Unit
+                          :features :io :js-ffi :state
+                        d! $ WebOp :set-edit-note-text $ read-event-value e
+                    div
+                      {} $ :class-name |edit-actions
+                      button $ {} (:class-name "|btn btn-sm") (:disabled busy?) (:inner-text "|取消")
+                        :on-click $ on-op $ WebOp :cancel-edit-note
+                      button $ {} (:class-name "|btn btn-primary btn-sm") (:disabled busy?) (:inner-text "|保存")
+                        :on-click $ on-op $ WebOp :save-edit-note
+                  div $ {} (:class-name |item-text)
+                    :inner-text $ :text note
+                div
+                  {} $ :class-name |item-footer
+                  div
+                    {} $ :class-name |item-meta
+                    span $ {} $ :inner-text
+                      format-time-ms $ :updated-at-ms note
+                  div
+                    {} $ :class-name |item-actions
+                    if editing?
+                      span $ {}
+                      button $ {} (:class-name |ghost-btn) (:disabled busy?) (:inner-text "|编辑")
+                        :on-click $ on-op $ WebOp :start-edit-note note
+                    button $ {} (:class-name "|ghost-btn ghost-btn-danger") (:disabled busy?) (:inner-text "|删除")
+                      :on-click $ on-op $ WebOp :delete-note nid
+        'comp-notes-tab $ %{} 'CodeEntry $ :code
+          quote $ defn comp-notes-tab (store)
+            fn-type $ Fn AppStore (-> Element) (:features :js-ffi)
+            let
+                notes $ :notes store
+                busy? $ :busy? store
+                cards $ build-note-cards-loop notes store 0 (.len notes) ([])
+              div
+                {} $ :class-name |card-list
+                div
+                  {} $ :class-name |composer-card
+                  textarea $ {} (:class-name |textarea) (:placeholder "|记录随想、备忘或摘录...")
+                    :value $ :new-note-text store
+                    :on-input $ fn (e d!)
+                      fn-type $ Fn RespoEvent
+                        Fn WebOp (-> Unit) (:features :io :state)
+                        -> Unit
+                        :features :io :js-ffi :state
+                      d! $ WebOp :set-new-note-text $ read-event-value e
+                  div
+                    {} $ :class-name |edit-actions
+                    button $ {} (:class-name "|btn btn-primary btn-sm") (:disabled busy?) (:inner-text "|保存笔记")
+                      :on-click $ on-op $ WebOp :submit-new-note
+                if (.empty? notes)
+                  div $ {} (:class-name |empty-state) (:inner-text "|还没有笔记，写下第一条吧")
+                  keyed->
+                    div $ {} $ :class-name |card-list
+                    , cards
+        'comp-tasks-tab $ %{} 'CodeEntry $ :code
+          quote $ defn comp-tasks-tab (store)
+            fn-type $ Fn AppStore (-> Element) (:features :js-ffi)
+            let
+                all-tasks $ :tasks store
+                total-cnt $ .len all-tasks
+                pending-cnt $ count-pending-loop all-tasks 0 total-cnt 0
+                working-cnt $ - total-cnt pending-cnt
+                flt $ :task-filter store
+                visible $ filter-active-tasks-loop all-tasks flt 0 total-cnt $ []
+                busy? $ :busy? store
+                cards $ build-active-task-cards-loop visible store 0 (.len visible) ([])
+              div
+                {} $ :class-name |card-list
+                div
+                  {} $ :class-name |composer-card
+                  div
+                    {} $ :class-name |composer-row
+                    input $ {} (:class-name |input) (:placeholder "|记下一件正在推进的事...")
+                      :value $ :new-task-text store
+                      :on-input $ fn (e d!)
+                        fn-type $ Fn RespoEvent
+                          Fn WebOp (-> Unit) (:features :io :state)
+                          -> Unit
+                          :features :io :js-ffi :state
+                        d! $ WebOp :set-new-task-text $ read-event-value e
+                    button $ {} (:class-name "|btn btn-primary") (:disabled busy?) (:inner-text "|保存")
+                      :on-click $ on-op $ WebOp :submit-new-task
+                div
+                  {} $ :class-name |toolbar
+                  div
+                    {} $ :class-name |chip-row
+                    button $ {}
+                      :class-name $ if
+                        filter-eq? flt $ TaskFilter :all
+                        , "|chip chip-active" |chip
+                      :inner-text $ str "|全部 " total-cnt
+                      :on-click $ on-op $ WebOp :set-task-filter (TaskFilter :all)
+                    button $ {}
+                      :class-name $ if
+                        filter-eq? flt $ TaskFilter :working
+                        , "|chip chip-active" |chip
+                      :inner-text $ str "|进行中 " working-cnt
+                      :on-click $ on-op $ WebOp :set-task-filter (TaskFilter :working)
+                    button $ {}
+                      :class-name $ if
+                        filter-eq? flt $ TaskFilter :pending
+                        , "|chip chip-active" |chip
+                      :inner-text $ str "|挂起 " pending-cnt
+                      :on-click $ on-op $ WebOp :set-task-filter (TaskFilter :pending)
+                  button $ {} (:class-name |ghost-btn) (:disabled busy?) (:inner-text "|刷新")
+                    :on-click $ on-op $ WebOp :refresh-all
+                if (.empty? visible)
+                  div $ {} (:class-name |empty-state) (:inner-text "|暂无符合条件的进行中任务")
+                  keyed->
+                    div $ {} $ :class-name |card-list
+                    , cards
+        'comp-topbar $ %{} 'CodeEntry $ :code
+          quote $ defn comp-topbar (store)
+            fn-type $ Fn AppStore (-> Element) (:features :js-ffi)
+            let
+                cur-tab $ :tab store
+                active-cnt $ .len $ :tasks store
+                notes-cnt $ .len $ :notes store
+                user-label $ match (:user store)
+                  (:none) |
+                  (:some u) (:nickname u)
+              div
+                {} $ :class-name |topbar
+                div
+                  {} $ :class-name |topbar-inner
+                  div
+                    {} $ :class-name |brand
+                    span $ {} $ :class-name |brand-logo
+                    span $ {} (:class-name |brand-title) (:inner-text |Timegrass)
+                    if (.empty? user-label)
+                      span $ {}
+                      span $ {} (:class-name |brand-user)
+                        :inner-text $ str "|· " user-label
+                  div
+                    {} $ :class-name |desktop-nav
+                    button
+                      {}
+                        :class-name $ if
+                          tab-eq? cur-tab $ TabKind :tasks
+                          , "|nav-btn nav-btn-active" |nav-btn
+                        :on-click $ on-op $ WebOp :set-tab (TabKind :tasks)
+                      span $ {} $ :inner-text "|进行中"
+                      span $ {} (:class-name |nav-badge)
+                        :inner-text $ str active-cnt
+                    button
+                      {}
+                        :class-name $ if
+                          tab-eq? cur-tab $ TabKind :history
+                          , "|nav-btn nav-btn-active" |nav-btn
+                        :on-click $ on-op $ WebOp :set-tab (TabKind :history)
+                      span $ {} $ :inner-text "|历史"
+                    button
+                      {}
+                        :class-name $ if
+                          tab-eq? cur-tab $ TabKind :notes
+                          , "|nav-btn nav-btn-active" |nav-btn
+                        :on-click $ on-op $ WebOp :set-tab (TabKind :notes)
+                      span $ {} $ :inner-text "|笔记"
+                      span $ {} (:class-name |nav-badge)
+                        :inner-text $ str notes-cnt
+                    button
+                      {}
+                        :class-name $ if
+                          tab-eq? cur-tab $ TabKind :account
+                          , "|nav-btn nav-btn-active" |nav-btn
+                        :on-click $ on-op $ WebOp :set-tab (TabKind :account)
+                      span $ {} $ :inner-text "|账号"
+        'comp-workspace $ %{} 'CodeEntry $ :code
+          quote $ defn comp-workspace (store user)
+            fn-type $ Fn AppStore AuthUser (-> Element) (:features :js-ffi)
+            div ({}) (comp-topbar store)
+              div
+                {} $ :class-name |main-wrap
+                comp-banners store
+                match (:tab store)
+                  (:tasks) (comp-tasks-tab store)
+                  (:history) (comp-history-tab store)
+                  (:notes) (comp-notes-tab store)
+                  (:account) (comp-account-tab store user)
+              comp-mobile-tabbar store
+        'count-pending-loop $ %{} 'CodeEntry $ :code
+          quote $ defn count-pending-loop (tasks i n acc)
+            fn-type $ Fn (List TaskRecord) Number Number Number $ -> Number
+            if (>= i n) acc $ match (.get tasks i)
+              (:none) acc
+              (:some t)
+                recur tasks (+ i 1) n $ if (:pending t) (+ acc 1) acc
+        'filter-active-tasks-loop $ %{} 'CodeEntry $ :code
+          quote $ defn filter-active-tasks-loop (tasks flt i n acc)
+            fn-type $ Fn (List TaskRecord) TaskFilter Number Number (List TaskRecord)
+              -> $ List TaskRecord
+            if (>= i n) acc $ match (.get tasks i)
+              (:none) acc
+              (:some t)
+                let
+                    keep? $ match flt
+                      (:all) true
+                      (:working)
+                        not $ :pending t
+                      (:pending) (:pending t)
+                  recur tasks flt (+ i 1) n $ if keep? (.append acc t) acc
+        'filter-eq? $ %{} 'CodeEntry $ :code
+          quote $ defn filter-eq? (a b)
+            fn-type $ Fn TaskFilter TaskFilter $ -> Bool
+            = (filter-tag a) (filter-tag b)
+        'filter-tag $ %{} 'CodeEntry $ :code
+          quote $ defn filter-tag (f)
+            fn-type $ Fn TaskFilter $ -> String
+            match f
+              (:all) |all
+              (:working) |working
+              (:pending) |pending
+        'format-time-ms $ %{} 'CodeEntry $ :code
+          quote $ defn format-time-ms (ms)
+            fn-type $ Fn Number $ -> String
+            if (<= ms 0) |- $ let
+                total-min $ floor $ /
+                  + ms $ * 8 3600000
+                  , 60000
+                days-since-epoch $ floor $ / total-min 1440
+                min-of-day $ - total-min $ * days-since-epoch 1440
+                hh $ floor $ / min-of-day 60
+                mm $ - min-of-day $ * hh 60
+                z $ + days-since-epoch 719468
+                era $ floor $ /
+                  if (>= z 0) z $ - z 146096
+                  , 146097
+                doe $ - z $ * era 146097
+                yoe $ floor $ /
+                  -
+                    +
+                      - doe $ floor $ / doe 1460
+                      floor $ / doe 36524
+                    floor $ / doe 146096
+                  , 365
+                y $ + yoe $ * era 400
+                doy $ - doe $ -
+                  + (* 365 yoe)
+                    floor $ / yoe 4
+                  floor $ / yoe 100
+                mp $ floor $ /
+                  + (* 5 doy) 2
+                  , 153
+                d $ +
+                  - doy $ floor $ /
+                    + (* 153 mp) 2
+                    , 5
+                  , 1
+                mo $ if (< mp 10) (+ mp 3) (- mp 9)
+                yr $ if (<= mo 2) (+ y 1) y
+              str yr |- (pad2 mo) |- (pad2 d) "| " (pad2 hh) |: $ pad2 mm
+        'on-op $ %{} 'CodeEntry $ :code
+          quote $ defn on-op (op)
+            fn-type $ Fn WebOp $ ->
+              Fn RespoEvent
+                Fn WebOp (-> Unit) (:features :io :state)
+                -> Unit
+                :features :io :state
+            fn (_e d!)
+              fn-type $ Fn RespoEvent
+                Fn WebOp (-> Unit) (:features :io :state)
+                -> Unit
+                :features :io :state
+              d! op
+        'pad2 $ %{} 'CodeEntry $ :code
+          quote $ defn pad2 (n)
+            fn-type $ Fn Number $ -> String
+            if (< n 10) (str |0 n) (str n)
+        'read-event-value $ %{} 'CodeEntry $ :code
+          quote $ defn read-event-value (e)
+            fn-type $ Fn RespoEvent (-> String) (:features :js-ffi)
+            let
+                dom-ev $ :event e
+              match
+                js-nullish->option $ dom-ev :target
+                (:none) |
+                (:some target) (target :value)
+        'tab-eq? $ %{} 'CodeEntry $ :code
+          quote $ defn tab-eq? (a b)
+            fn-type $ Fn TabKind TabKind $ -> Bool
+            = (tab-tag a) (tab-tag b)
+        'tab-tag $ %{} 'CodeEntry $ :code
+          quote $ defn tab-tag (t)
+            fn-type $ Fn TabKind $ -> String
+            match t
+              (:tasks) |tasks
+              (:history) |history
+              (:notes) |notes
+              (:account) |account
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.wasi.web-ui $ :require
+          app.wasi.domain :refer $ AuthUser NoteRecord TaskRecord
+          app.wasi.web-types :refer $ AppStore AuthMode TabKind TaskFilter WebOp
+          respo.core :refer $ <> button defcomp div input keyed-> keyed-element span textarea
+          respo.schema :refer $ ChildPair Component Element RespoEvent

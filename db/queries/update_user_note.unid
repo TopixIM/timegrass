@@ -1,0 +1,5 @@
+update notes
+filter id == $id && owner_username == $owner
+set text = $text
+set updated_at_ms = $updated_at_ms
+returning

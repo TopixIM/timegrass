@@ -1,0 +1,10 @@
+update tasks
+filter id == $id && owner_username == $owner
+set status = $status
+set text = $text
+set detail = $detail
+set pending = $pending
+set touched_at_ms = $touched_at_ms
+set finished_at_ms = $finished_at_ms
+set archived_at_ms = $archived_at_ms
+returning
