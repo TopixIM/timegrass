@@ -12532,7 +12532,7 @@
                   (.empty? tasks)
                     div $ {} (:class-name |empty-state) (:inner-text "|没有匹配的历史任务")
                   true $ keyed->
-                    div $ {} $ :class-name |card-list
+                    {} $ :class-name |card-list
                     , cards
                 div
                   {} $ :class-name |pager
@@ -12659,7 +12659,7 @@
                 if (.empty? notes)
                   div $ {} (:class-name |empty-state) (:inner-text "|还没有笔记，写下第一条吧")
                   keyed->
-                    div $ {} $ :class-name |card-list
+                    {} $ :class-name |card-list
                     , cards
         'comp-tasks-tab $ %{} 'CodeEntry $ :code
           quote $ defn comp-tasks-tab (store)
@@ -12716,7 +12716,7 @@
                 if (.empty? visible)
                   div $ {} (:class-name |empty-state) (:inner-text "|暂无符合条件的进行中任务")
                   keyed->
-                    div $ {} $ :class-name |card-list
+                    {} $ :class-name |card-list
                     , cards
         'comp-topbar $ %{} 'CodeEntry $ :code
           quote $ defn comp-topbar (store)
