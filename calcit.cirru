@@ -10152,10 +10152,10 @@
             let
                 q $ if (.empty? q-low)
                   with-param
-                    query-request (str req-id |-count-finished-tasks) "|from tasks\nfilter owner_username == $owner && status == \"finished\"\naggregate { finished_count = count id }"
+                    query-request (str req-id |-count-finished-tasks) "|from tasks\nfilter owner_username == $owner && status == \"finished\"\naggregate { finished_count = count }"
                     , |owner $ unid-text owner
                   with-params
-                    query-request (str req-id |-count-finished-tasks) "|from tasks\nfilter owner_username == $owner && status == \"finished\" && (contains_text (lower text) $q || contains_text (lower detail) $q)\naggregate { finished_count = count id }"
+                    query-request (str req-id |-count-finished-tasks) "|from tasks\nfilter owner_username == $owner && status == \"finished\" && (contains_text (lower text) $q || contains_text (lower detail) $q)\naggregate { finished_count = count }"
                     {}
                       |owner $ unid-text owner
                       |q $ unid-text q-low
@@ -11048,7 +11048,7 @@
                   count-row $ {} $ |finished_count (unionid.wire/unid-int 2)
                   alice-store $ -> (unionid.mock/empty-mock-store)
                     unionid.mock/with-mock-rows "|from tasks\nfilter owner_username == $owner && status != \"finished\"\nsort -touched_at_ms" ([]) ([] alice-active)
-                    unionid.mock/with-mock-rows "|from tasks\nfilter owner_username == $owner && status == \"finished\" && (contains_text (lower text) $q || contains_text (lower detail) $q)\naggregate { finished_count = count id }" ([]) ([] count-row)
+                    unionid.mock/with-mock-rows "|from tasks\nfilter owner_username == $owner && status == \"finished\" && (contains_text (lower text) $q || contains_text (lower detail) $q)\naggregate { finished_count = count }" ([]) ([] count-row)
                     unionid.mock/with-mock-rows "|from tasks\nfilter owner_username == $owner && status == \"finished\" && (contains_text (lower text) $q || contains_text (lower detail) $q)\nsort -finished_at_ms\ntake 1..=1" ([]) ([] fin-1)
                   bob-empty-store $ -> (unionid.mock/empty-mock-store)
                     unionid.mock/with-mock-rows "|from tasks\nfilter owner_username == $owner && status != \"finished\"\nsort -touched_at_ms" ([]) ([])
