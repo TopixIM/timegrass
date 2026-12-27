@@ -1,0 +1,22 @@
+{
+  "name": "Timegrass",
+  "short_name": "Timegrass",
+  "display": "standalone",
+  "start_url": "/",
+  "theme_color": "#ffffff",
+  "background_color": "#f4f8f5",
+  "icons": [
+    {
+      "src": "./timegrass-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./timegrass-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
