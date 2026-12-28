@@ -244,6 +244,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"cirru-color@npm:^0.2.4":
+  version: 0.2.4
+  resolution: "cirru-color@npm:0.2.4"
+  checksum: 10c0/2c4e0e1f01d2304aaa7bffe9c75aea04be7c6ea3f45bc03c86bc50efa9c03bf7d4611d1ec2f613610491bd288adb298f7942bfedcb14595dc4c8bde8dfb77104
+  languageName: node
+  linkType: hard
+
 "classnames@npm:^2.2.5":
   version: 2.5.1
   resolution: "classnames@npm:2.5.1"
@@ -1054,6 +1061,7 @@ __metadata:
   resolution: "timegrass@workspace:."
   dependencies:
     bottom-tip: "npm:^0.1.5"
+    cirru-color: "npm:^0.2.4"
     copy-text-to-clipboard: "npm:^3.2.2"
     dayjs: "npm:^1.11.23"
     feather-icons: "npm:^4.29.2"

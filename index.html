@@ -234,6 +234,14 @@
       color: var(--tg-primary-ink);
     }
 
+    /* Floating Back-to-Top (respo-ui comp-back-top + use-window-scroll) */
+    .back-top-wrap {
+      position: fixed;
+      right: 16px;
+      bottom: calc(70px + env(safe-area-inset-bottom));
+      z-index: 45;
+    }
+
     @media (max-width: 479px) {
       .brand-user { display: none; }
     }
@@ -251,6 +259,7 @@
       .desktop-nav { display: flex; }
       .mobile-tabbar { display: none; }
       .main-wrap { padding: 14px 16px 48px; gap: 10px; }
+      .back-top-wrap { right: 24px; bottom: 24px; }
     }
 
     /* Auth Shell */

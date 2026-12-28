@@ -10317,9 +10317,11 @@
                   , |owner $ unid-text owner
               let?
                   resp $ execute-backend backend q
-                let
-                    rows $ :rows resp
-                  decode-task-rows-loop rows 0 (.len rows) ([])
+                match
+                  map-decode-rows (:rows resp) decode-task-row
+                  (:ok items) (Result :ok items)
+                  (:err msg)
+                    Result :err $ decode-err msg
         'db-list-finished-tasks $ %{} 'CodeEntry $ :code
           quote $ defn db-list-finished-tasks (backend req-id owner q-low page limit)
             fn-type $ Fn UnidBackend String String String Number Number
@@ -10340,9 +10342,11 @@
                       |q $ unid-text q-low
               let?
                   resp $ execute-backend backend q
-                let
-                    rows $ :rows resp
-                  decode-task-rows-loop rows 0 (.len rows) ([])
+                match
+                  map-decode-rows (:rows resp) decode-task-row
+                  (:ok items) (Result :ok items)
+                  (:err msg)
+                    Result :err $ decode-err msg
         'db-list-notes $ %{} 'CodeEntry $ :code
           quote $ defn db-list-notes (backend req-id owner)
             fn-type $ Fn UnidBackend String String
@@ -10354,9 +10358,11 @@
                   , |owner $ unid-text owner
               let?
                   resp $ execute-backend backend q
-                let
-                    rows $ :rows resp
-                  decode-note-rows-loop rows 0 (.len rows) ([])
+                match
+                  map-decode-rows (:rows resp) decode-note-row
+                  (:ok items) (Result :ok items)
+                  (:err msg)
+                    Result :err $ decode-err msg
         'db-update-note $ %{} 'CodeEntry $ :code
           quote $ defn db-update-note (backend req-id id owner text updated-at-ms)
             fn-type $ Fn UnidBackend String Number String String Number
@@ -10415,36 +10421,6 @@
           quote $ defn decode-err (msg)
             fn-type $ Fn String $ -> UnidError
             unid-error |E_DECODE msg
-        'decode-note-rows-loop $ %{} 'CodeEntry $ :code
-          quote $ defn decode-note-rows-loop (rows i n acc)
-            fn-type $ Fn
-              List $ Map String UnidValue
-              , Number Number (List NoteRecord)
-                -> $ Result (List NoteRecord) UnidError
-            if (>= i n) (Result :ok acc)
-              match (.get rows i)
-                (:none) (Result :ok acc)
-                (:some row)
-                  match (decode-note-row row)
-                    (:err msg)
-                      Result :err $ decode-err msg
-                    (:ok note)
-                      recur rows (+ i 1) n $ .append acc note
-        'decode-task-rows-loop $ %{} 'CodeEntry $ :code
-          quote $ defn decode-task-rows-loop (rows i n acc)
-            fn-type $ Fn
-              List $ Map String UnidValue
-              , Number Number (List TaskRecord)
-                -> $ Result (List TaskRecord) UnidError
-            if (>= i n) (Result :ok acc)
-              match (.get rows i)
-                (:none) (Result :ok acc)
-                (:some row)
-                  match (decode-task-row row)
-                    (:err msg)
-                      Result :err $ decode-err msg
-                    (:ok t)
-                      recur rows (+ i 1) n $ .append acc t
         'timegrass-wasi-backend $ %{} 'CodeEntry $ :code
           quote $ defn timegrass-wasi-backend (cfg)
             fn-type $ Fn AppConfig $ -> UnidBackend
@@ -10471,7 +10447,7 @@
           unionid.client :refer $ UnidBackend db-count-rows execute-backend health-backend next-id-from-table wasi-backend
           unionid.protocol :refer $ HealthStatus UnidError query-request take-page-clause unid-error with-param with-params
           unionid.wasi :refer $ default-client-config with-bearer-token
-          unionid.wire :refer $ UnidValue unid-bool unid-int unid-text
+          unionid.wire :refer $ UnidValue map-decode-rows unid-bool unid-int unid-text
     'app.wasi.domain $ %{} 'FileEntry
       :defs $ {}
         'AuthUser $ %{} 'CodeEntry
@@ -12018,6 +11994,7 @@
             :new-note-text String
             :editing-note-id $ Option Number
             :editing-note-text String
+            :states States
           :schema $ quote StructDef
         'AuthMode $ %{} 'CodeEntry
           :code $ quote $ defenum AuthMode (:login) (:register)
@@ -12030,6 +12007,7 @@
           :schema $ quote EnumDef
         'WebOp $ %{} 'CodeEntry
           :code $ quote $ defenum WebOp (:set-auth-mode AuthMode) (:set-auth-username String) (:set-auth-password String) (:set-auth-invite-code String) (:set-auth-nickname String) (:submit-auth) (:logout) (:set-tab TabKind) (:dismiss-error) (:dismiss-notice) (:refresh-all) (:set-task-filter TaskFilter) (:set-new-task-text String) (:submit-new-task) (:finish-task Number) (:toggle-pending-task Number Bool) (:touch-task Number) (:start-edit-task TaskRecord) (:set-edit-task-text String) (:set-edit-task-detail String) (:save-edit-task) (:cancel-edit-task) (:delete-task Number) (:set-finished-query String) (:search-finished) (:goto-finished-page Number) (:reopen-task Number) (:delete-finished-task Number) (:set-new-note-text String) (:submit-new-note) (:start-edit-note NoteRecord) (:set-edit-note-text String) (:save-edit-note) (:cancel-edit-note) (:delete-note Number)
+            :states (List CoordKey) StateValue
           :schema $ quote EnumDef
         'apply-draft-op $ %{} 'CodeEntry $ :code
           quote $ defn apply-draft-op (store op)
@@ -12067,12 +12045,16 @@
               (:set-edit-note-text v) (assoc store :editing-note-text v)
               (:cancel-edit-note)
                 -> store (assoc :editing-note-id None) (assoc :editing-note-text |)
+              (:states cursor payload)
+                assoc store :states $ update-states-tree (:states store) cursor payload
               _ store
         'initial-store $ %{} 'CodeEntry $ :code
-          quote $ def initial-store $ AppStore :loading? true :busy? false :user None :health None :tab (TabKind :tasks) :auth-mode (AuthMode :login) :auth-username | :auth-password | :auth-invite-code | :auth-nickname | :error-msg None :notice-msg None :tasks ([]) :task-filter (TaskFilter :working) :new-task-text | :editing-task-id None :editing-task-text | :editing-task-detail | :finished-tasks ([]) :finished-total 0 :finished-page 0 :finished-limit 50 :finished-query | :finished-loading? false :notes ([]) :new-note-text | :editing-note-id None :editing-note-text |
+          quote $ def initial-store $ AppStore :loading? true :busy? false :user None :health None :tab (TabKind :tasks) :auth-mode (AuthMode :login) :auth-username | :auth-password | :auth-invite-code | :auth-nickname | :error-msg None :notice-msg None :tasks ([]) :task-filter (TaskFilter :working) :new-task-text | :editing-task-id None :editing-task-text | :editing-task-detail | :finished-tasks ([]) :finished-total 0 :finished-page 0 :finished-limit 50 :finished-query | :finished-loading? false :notes ([]) :new-note-text | :editing-note-id None :editing-note-text | :states (empty-states)
       :ns $ %{} 'NsEntry $ :code
         quote $ ns app.wasi.web-types $ :require
           app.wasi.domain :refer $ AuthUser HealthInfo NoteRecord TaskRecord
+          respo.cursor :refer $ empty-states update-states-tree
+          respo.schema :refer $ CoordKey StateValue States
     'app.wasi.web-ui $ %{} 'FileEntry
       :defs $ {}
         'QrLoginWindowHost $ %{} 'CodeEntry
@@ -12239,13 +12221,18 @@
                           :on-click $ on-op $ WebOp :start-edit-task task
         'comp-app $ %{} 'CodeEntry
           :code $ quote $ defcomp comp-app (store)
-            cond
-                :loading? store
-                div $ {} (:class-name |empty-state) (:inner-text "|正在连接 Timegrass...")
-              true $ match (:user store)
-                (:none) (comp-auth-panel store)
-                (:some user) (comp-workspace store user)
-          :schema $ quote $ Fn AppStore (-> Component) (:features :js-ffi)
+            let
+                states $ bind-states-value-op (:states store)
+                  fn (cursor payload) (WebOp :states cursor payload)
+                scroll $ use-window-scroll (>> states :scroll)
+                  -> (scroll-options) (.with-sticky-threshold 160)
+              cond
+                  :loading? store
+                  div $ {} (:class-name |empty-state) (:inner-text "|正在连接 Timegrass...")
+                true $ match (:user store)
+                  (:none) (comp-auth-panel store)
+                  (:some user) (comp-workspace store user scroll)
+          :schema $ quote $ Fn AppStore (-> Component) (:features :io :js-ffi :state)
         'comp-auth-panel $ %{} 'CodeEntry $ :code
           quote $ defn comp-auth-panel (store)
             fn-type $ Fn AppStore (-> Element) (:features :js-ffi)
@@ -12661,8 +12648,8 @@
                         :on-click $ on-op $ WebOp :set-tab (TabKind :account)
                       span $ {} $ :inner-text "|账号"
         'comp-workspace $ %{} 'CodeEntry $ :code
-          quote $ defn comp-workspace (store user)
-            fn-type $ Fn AppStore AuthUser (-> Element) (:features :js-ffi)
+          quote $ defn comp-workspace (store user scroll)
+            fn-type $ Fn AppStore AuthUser WindowScrollHook (-> Element) (:features :io :js-ffi :state)
             div ({}) (comp-topbar store)
               div
                 {} $ :class-name |main-wrap
@@ -12672,6 +12659,10 @@
                   (:history) (comp-history-tab store)
                   (:notes) (comp-notes-tab store)
                   (:account) (comp-account-tab store user)
+              .ui scroll
+              div
+                {} $ :class-name |back-top-wrap
+                comp-back-top scroll None
               comp-mobile-tabbar store
         'count-pending-loop $ %{} 'CodeEntry $ :code
           quote $ defn count-pending-loop (tasks i n acc)
@@ -12798,5 +12789,7 @@
         quote $ ns app.wasi.web-ui $ :require
           app.wasi.domain :refer $ AuthUser NoteRecord TaskRecord
           app.wasi.web-types :refer $ AppStore AuthMode TabKind TaskFilter WebOp
-          respo.core :refer $ <> button defcomp div input keyed-> keyed-element span textarea
           respo.schema :refer $ ChildPair Component Element RespoEvent
+          respo.core :refer $ <> >> button defcomp div input keyed-> keyed-element span textarea
+          respo.hooks :refer $ WindowScrollHook bind-states-value-op scroll-options use-window-scroll
+          respo-ui.comp :refer $ comp-back-top
