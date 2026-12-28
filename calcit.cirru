@@ -514,7 +514,11 @@
                 render-loaded $ fn ()
                   fn-type $ Fn $ -> respo.schema/Element
                   let
-                      states $ decode-map-as states 'Map
+                      states $ bind-states-op
+                        decode-map-as states $ quote Map
+                        fn (c s)
+                          fn-type $ Fn (List respo.schema/CoordKey) schema/DataValue (-> schema/Op) (:features :state)
+                          schema/Op :states c s
                       store $ decode-map-as store 'Map
                       session $ match (calcit.core/get store :session)
                         (:some value) (decode-map-as value 'Map)
@@ -985,6 +989,7 @@
           app.comp.history :refer $ comp-history
           app.comp.notes-page :refer $ comp-notes-page
           app.style :refer $ merge-styles
+          respo.hooks :refer $ bind-states-op
     'app.comp.history $ %{} 'FileEntry
       :defs $ {}
         'comp-done-task $ %{} 'CodeEntry
@@ -2247,7 +2252,7 @@
           :doc "|Render a legacy note Map. Prompt options retain the old nullable initial-value validation; timestamp validation then precedes visible-text validation, and callback-only IDs are decoded only when the action runs. Do not replace the prompt boundary with an eager String decoder."
           :code $ quote $ defcomp comp-note (states note)
             let
-                edit-plugin $ use-prompt-with (>> states :edit)
+                edit-plugin $ use-prompt (>> states :edit)
                   let
                       base $ assert-type ({}) (Map Tag schema/DataValue)
                       common $ -> base (assoc :text "|Update note:") (assoc :multiline? true)
@@ -2255,10 +2260,8 @@
                       (:some value)
                         assoc common :initial $ decode-map-as value schema/DataValue
                       (:none) (assoc common :initial None)
-                  fn (c s) (schema/Op :states c s)
-                remove-plugin $ use-confirm-with (>> states :remove)
+                remove-plugin $ use-confirm (>> states :remove)
                   {} $ :text "|Sure to delete note?"
-                  fn (c s) (schema/Op :states c s)
                 note-time $ match
                   match (calcit.core/get note :time)
                     (:some value) (decode-timestamp value)
@@ -2313,8 +2316,8 @@
                 <> $ match (calcit.core/get note :text)
                   (:some value) (decode-map-as value 'String)
                   (:none) (decode-map-as None 'String)
-                .render edit-plugin
-                .render remove-plugin
+                .ui edit-plugin
+                .ui remove-plugin
           :schema $ quote $ Fn (Map StateKey StateVal) (Map Tag NoteVal) (-> respo.schema/Component) (:generics StateKey StateVal NoteVal) (:features :io :state)
           :tests $ []
             %{} 'TestEntry (:name |accepts-tag-string-number-state-branches)
@@ -2434,9 +2437,8 @@
                   , 'app.schema/NotesRoute
                 year $ :year route
                 month $ :month route
-                add-plugin $ use-prompt-with (>> states :add)
+                add-plugin $ use-prompt (>> states :add)
                   {} (:text "|Add note about today's work:") (:multiline? true)
-                  fn (c s) (schema/Op :states c s)
               div
                 {} (:class-name css/expand)
                   :style $ {} $ :padding 16
@@ -2547,7 +2549,7 @@
                                       [] k $ comp-note (>> states k)
                                         .unwrap $ calcit.core/get notes k
                   respo.comp.space/space-y 160
-                .render add-plugin
+                .ui add-plugin
           :schema $ quote $ Fn (Map StateKey StateVal)
             Map String $ Map Tag NoteVal
             Map Tag Number
@@ -2621,7 +2623,7 @@
           feather.core :refer $ comp-i comp-icon
           |dayjs :default dayjs
           app.comp.navigation :refer $ format-timestamp decode-timestamp
-          respo-alerts.core :refer $ use-prompt-with use-confirm-with
+          respo-alerts.core :refer $ use-prompt use-confirm
     'app.comp.overview $ %{} 'FileEntry
       :defs $ {}
         'TaskMenuAction $ %{} 'CodeEntry
@@ -2693,9 +2695,8 @@
                   match (calcit.core/get task :pending?)
                     (:some value) (decode-map-as value 'Bool)
                     (:none) (decode-map-as None 'Bool)
-                create-plugin $ use-prompt-with (>> states :create)
+                create-plugin $ use-prompt (>> states :create)
                   {} $ :text "|Create new task:"
-                  fn (c s) (schema/Op :states c s)
                 cursor $ match (get states :cursor)
                   (:some value)
                     decode-map-as value $ List app.schema/StateKey
@@ -2831,7 +2832,7 @@
                             str (count pending-tasks) "| future tasks. Click to show."
                             {} (:font-family ui/font-fancy) (:font-weight 300) (:cursor :pointer)
                     , None
-                  .render create-plugin
+                  .ui create-plugin
           :schema $ quote $ Fn respo.schema/States String
             Map String $ Map Tag TaskValue
             -> respo.schema/Component
@@ -3109,15 +3110,13 @@
                       (Bool b) b
                       _ false
                   (:none) false
-                update-plugin $ use-prompt-with (>> states :drafter)
+                update-plugin $ use-prompt (>> states :drafter)
                   {} (:text "|Task content:")
                     :initial $ :text decoded-task
                     :placeholder |task...
                     :button-text |Edit
-                  fn (c s) (schema/Op :states c s)
-                delete-plugin $ use-confirm-with (>> states :delete)
+                delete-plugin $ use-confirm (>> states :delete)
                   {} $ :text "|Sure to remove task:"
-                  fn (c s) (schema/Op :states c s)
                 task-id $ :id decoded-task
               div
                 {} (:class-name css-task-base)
@@ -3213,8 +3212,8 @@
                                 d! $ app.schema/Op :states cursor new-state
                             , &unit
                       , &unit
-                .render update-plugin
-                .render delete-plugin
+                .ui update-plugin
+                .ui delete-plugin
           :schema $ quote $ Fn respo.schema/States (Map Tag TaskValue) Tag (-> respo.schema/Component) (:generics TaskValue) (:features :io :js-ffi :state)
           :tests $ []
             %{} 'TestEntry (:name |accepts-tag-string-number-state-branches)
@@ -3785,7 +3784,7 @@
           feather.core :refer $ comp-i comp-icon
           |dayjs :default dayjs
           |copy-text-to-clipboard :default copy!
-          respo-alerts.core :refer $ comp-prompt comp-modal comp-modal-menu use-prompt-with use-confirm-with
+          respo-alerts.core :refer $ comp-prompt comp-modal comp-modal-menu use-prompt use-confirm
     'app.comp.profile $ %{} 'FileEntry
       :defs $ {}
         'comp-profile $ %{} 'CodeEntry
