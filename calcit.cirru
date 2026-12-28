@@ -310,7 +310,9 @@
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
         'mount-target $ %{} 'CodeEntry
           :code $ quote $ def mount-target
-            (query-selector |.app) .unwrap
+            match (query-selector |.app)
+              (:some el) el
+              (:none) (raise "|Mount target .app not found")
           :schema $ quote respo.dom/DomElement
         'notify-render! $ %{} 'CodeEntry
           :code $ quote $ defn notify-render! ()
@@ -1382,7 +1384,7 @@
                               .unwrap-or (first x) |
                           map $ fn (date-string)
                             let
-                                task-list $ .unwrap $ get grouped-tasks date-string
+                                task-list $ .unwrap-or (get grouped-tasks date-string) ([])
                               [] date-string $ div
                                 {} (:class-name css/column)
                                   :style $ {} $ :margin-top 16
@@ -2510,7 +2512,7 @@
                         grouped-notes $ -> notes (&map:keys) (&set:to-list)
                           group-by $ fn (note-key)
                             let
-                                note $ .unwrap $ calcit.core/get notes note-key
+                                note $ .unwrap-or (calcit.core/get notes note-key) ({})
                                 note-time $ match
                                   match (calcit.core/get note :time)
                                     (:some value) (decode-timestamp value)
@@ -2523,7 +2525,7 @@
                           sort $ fn (x y) (&compare y x)
                           map $ fn (date)
                             let
-                                notes-in-day $ .unwrap $ calcit.core/get grouped-notes date
+                                notes-in-day $ .unwrap-or (calcit.core/get grouped-notes date) ([])
                               [] date $ div
                                 {} $ :style $ {} (:margin-top 16)
                                 div
@@ -2537,7 +2539,7 @@
                                   -> notes-in-day
                                     &list:sort-by $ fn (note-key)
                                       let
-                                          note $ .unwrap $ calcit.core/get notes note-key
+                                          note $ .unwrap-or (calcit.core/get notes note-key) ({})
                                           note-time $ match
                                             match (calcit.core/get note :time)
                                               (:some value) (decode-timestamp value)
@@ -2547,7 +2549,7 @@
                                         negate note-time
                                     map $ fn (k)
                                       [] k $ comp-note (>> states k)
-                                        .unwrap $ calcit.core/get notes k
+                                        .unwrap-or (calcit.core/get notes k) ({})
                   respo.comp.space/space-y 160
                 .ui add-plugin
           :schema $ quote $ Fn (Map StateKey StateVal)
@@ -6457,20 +6459,22 @@
                 match result
                   (:err message) (Result :err message)
                   (:ok _)
-                    let
-                        candidate $ .unwrap $ calcit.core/get users user-id
-                      match (try-decode-map-as candidate 'Map)
-                        (:ok candidate-map)
-                          match (decode-user-record candidate-map)
-                            (:ok user)
-                              if
-                                = user-id $ :id user
-                                Result :ok users
-                                Result :err $ str |storage.cirru/:users/ user-id "|:id differs from map key"
-                            (:err detail)
-                              Result :err $ str |storage.cirru/:users/ user-id |: detail
-                        (:err _)
-                          Result :err $ str |storage.cirru/:users/ user-id "|:legacy user record expected Map"
+                    match (calcit.core/get users user-id)
+                      (:none)
+                        Result :err $ str |storage.cirru/:users/ user-id "|:missing user record"
+                      (:some candidate)
+                        match (try-decode-map-as candidate 'Map)
+                          (:ok candidate-map)
+                            match (decode-user-record candidate-map)
+                              (:ok user)
+                                if
+                                  = user-id $ :id user
+                                  Result :ok users
+                                  Result :err $ str |storage.cirru/:users/ user-id "|:id differs from map key"
+                              (:err detail)
+                                Result :err $ str |storage.cirru/:users/ user-id |: detail
+                          (:err _)
+                            Result :err $ str |storage.cirru/:users/ user-id "|:legacy user record expected Map"
           :schema $ quote $ Fn (Map String T)
             -> $ Result (Map String T) String
             :generics T
@@ -6625,23 +6629,22 @@
           :schema $ quote StructDef
         'acknowledge-client! $ %{} 'CodeEntry
           :code $ quote $ defn acknowledge-client! (sid revision)
-            let
-                state $
-                  get @*client-states sid
-                  , .unwrap
-              match (:sent-rev state)
-                (:some sent-revision)
-                  when (= revision sent-revision)
-                    match (:sent-store state)
-                      (:some sent-store)
-                        do (swap! *client-caches assoc sid sent-store)
-                          swap! *client-states update sid $ fn (current) (next-sync-ack-state current revision)
-                          when
-                            > (:dirty-rev state) revision
-                            swap! *dirty-clients include sid
-                            request-sync!
-                      (:none) &unit
-                (:none) &unit
+            match (get @*client-states sid)
+              (:none) &unit
+              (:some state)
+                match (:sent-rev state)
+                  (:some sent-revision)
+                    when (= revision sent-revision)
+                      match (:sent-store state)
+                        (:some sent-store)
+                          do (swap! *client-caches assoc sid sent-store)
+                            swap! *client-states update sid $ fn (current) (next-sync-ack-state current revision)
+                            when
+                              > (:dirty-rev state) revision
+                              swap! *dirty-clients include sid
+                              request-sync!
+                        (:none) &unit
+                  (:none) &unit
             , &unit
           :schema $ quote $ Fn Number Number (-> Unit) (:features :io :state)
           :tests $ []
@@ -6802,13 +6805,12 @@
                     struct-with state (:needs-snapshot? true) (:in-flight? false)
                     :sent-rev None
                     :sent-store None
-                let
-                    state $
-                      get @*client-states sid
-                      , .unwrap
-                  when
-                    = :active $ :status state
-                    swap! *dirty-clients include sid
+                match (get @*client-states sid)
+                  (:none) &unit
+                  (:some state)
+                    when
+                      = :active $ :status state
+                      swap! *dirty-clients include sid
           :schema $ quote $ Fn (-> Unit) (:features :state)
         'main! $ %{} 'CodeEntry
           :code $ quote $ defn main! ()
@@ -6863,14 +6865,13 @@
           :code $ quote $ defn mark-clients-dirty! (revision)
             each (keys @*client-states)
               fn (sid)
-                let
-                    state $
-                      get @*client-states sid
-                      , .unwrap
-                  swap! *client-states set-client-dirty-revision sid revision
-                  when
-                    = :active $ :status state
-                    swap! *dirty-clients include sid
+                match (get @*client-states sid)
+                  (:none) &unit
+                  (:some state)
+                    do (swap! *client-states set-client-dirty-revision sid revision)
+                      when
+                        = :active $ :status state
+                        swap! *dirty-clients include sid
           :schema $ quote $ Fn Number (-> Unit) (:features :state)
         'next-sync-ack-state $ %{} 'CodeEntry
           :code $ quote $ defn next-sync-ack-state (current revision)
@@ -7160,11 +7161,10 @@
           :schema $ quote $ Fn Number (-> Unit) (:features :io :state)
         'set-client-dirty-revision $ %{} 'CodeEntry
           :code $ quote $ defn set-client-dirty-revision (states sid revision)
-            let
-                state $
-                  get states sid
-                  , .unwrap
-              assoc states sid $ struct-with state $ :dirty-rev revision
+            match (get states sid)
+              (:none) states
+              (:some state)
+                assoc states sid $ struct-with state $ :dirty-rev revision
           :schema $ quote $ Fn (Map Number ClientSyncState) Number Number
             -> $ Map Number ClientSyncState
           :tests $ [] $ %{} 'TestEntry (:name |preserves-other-client-state)
@@ -7182,11 +7182,10 @@
             :tags $ #{} :server
         'set-client-last-heartbeat $ %{} 'CodeEntry
           :code $ quote $ defn set-client-last-heartbeat (states sid timestamp)
-            let
-                state $
-                  get states sid
-                  , .unwrap
-              assoc states sid $ struct-with state $ :last-heartbeat timestamp
+            match (get states sid)
+              (:none) states
+              (:some state)
+                assoc states sid $ struct-with state $ :last-heartbeat timestamp
           :schema $ quote $ Fn (Map Number ClientSyncState) Number Number
             -> $ Map Number ClientSyncState
           :tests $ [] $ %{} 'TestEntry (:name |preserves-other-client-state)
@@ -7253,52 +7252,53 @@
           :schema $ quote String
         'sync-client! $ %{} 'CodeEntry
           :code $ quote $ defn sync-client! (sid reel revision) (swap! *dirty-clients exclude sid)
-            let
-                state $
-                  get @*client-states sid
-                  , .unwrap
-              when
-                and
-                  = :active $ :status state
-                  not $ :in-flight? state
-                let
-                    db $ schema/database-to-map $ :db reel
-                    records $ :records reel
-                    session $ .unwrap-or
-                      schema/read-path db $ [] :sessions sid
-                      , schema/session
-                    old-store-option $ get @*client-caches sid
-                    new-store $ twig-container db session records
-                    next-twig $ match (schema/store->twig-val new-store)
-                      (:ok tv) tv
-                      (:err reason) (raise reason)
-                    next-store $ match (schema/twig-val->tag-map next-twig)
-                      (:ok m) m
-                      (:err reason) (raise reason)
-                    needs-snapshot? $ or (:needs-snapshot? state) (.none? old-store-option)
-                    diff-start $ now-ms
-                    changes $ if needs-snapshot? ([])
+            match (get @*client-states sid)
+              (:none) &unit
+              (:some state)
+                when
+                  and
+                    = :active $ :status state
+                    not $ :in-flight? state
+                  let
+                      db $ schema/database-to-map $ :db reel
+                      records $ :records reel
+                      session $ .unwrap-or
+                        schema/read-path db $ [] :sessions sid
+                        , schema/session
+                      old-store-option $ get @*client-caches sid
+                      new-store $ twig-container db session records
+                      next-twig $ match (schema/store->twig-val new-store)
+                        (:ok tv) tv
+                        (:err reason) (raise reason)
+                      next-store $ match (schema/twig-val->tag-map next-twig)
+                        (:ok m) m
+                        (:err reason) (raise reason)
+                      needs-snapshot? $ or (:needs-snapshot? state) (.none? old-store-option)
+                      diff-start $ now-ms
+                      changes $ if needs-snapshot? ([])
+                        match old-store-option
+                          (:none) ([])
+                          (:some old-store)
+                            let
+                                old-twig $ match (schema/store->twig-val old-store)
+                                  (:ok tv) tv
+                                  (:err reason) (raise reason)
+                              edn-diff/diff-twig-val old-twig next-twig
+                      diff-latency $ - (now-ms) diff-start
+                      send-snapshot? $ or needs-snapshot? $ > (count changes) patch-operation-limit
+                      base-revision $ :acked-rev state
+                    if send-snapshot?
                       let
-                          old-twig $ match
-                            schema/store->twig-val $ .unwrap old-store-option
-                            (:ok tv) tv
-                            (:err reason) (raise reason)
-                        edn-diff/diff-twig-val old-twig next-twig
-                    diff-latency $ - (now-ms) diff-start
-                    send-snapshot? $ or needs-snapshot? $ > (count changes) patch-operation-limit
-                    base-revision $ :acked-rev state
-                  if send-snapshot?
-                    let
-                        payload $ schema/format-server-snapshot revision next-twig
-                      record-sync-send! :snapshot revision diff-latency payload
-                      handle-sync-send! sid revision next-store $ wss-send! sid payload
-                    if
-                      not= changes $ []
-                      let
-                          payload $ schema/format-server-patch base-revision revision changes
-                        record-sync-send! :patch revision diff-latency payload
+                          payload $ schema/format-server-snapshot revision next-twig
+                        record-sync-send! :snapshot revision diff-latency payload
                         handle-sync-send! sid revision next-store $ wss-send! sid payload
-                      , &unit
+                      if
+                        not= changes $ []
+                        let
+                            payload $ schema/format-server-patch base-revision revision changes
+                          record-sync-send! :patch revision diff-latency payload
+                          handle-sync-send! sid revision next-store $ wss-send! sid payload
+                        , &unit
             , &unit
           :schema $ quote $ Fn Number (ReelState schema/DatabaseRecord) Number (-> Unit) (:features :io :state) (:open :decode)
         'sync-clients! $ %{} 'CodeEntry
@@ -7322,14 +7322,13 @@
           :schema $ quote Number
         'touch-client! $ %{} 'CodeEntry
           :code $ quote $ defn touch-client! (sid client-revision)
-            let
-                state $
-                  get @*client-states sid
-                  , .unwrap
-              if
-                = :active $ :status state
-                swap! *client-states set-client-last-heartbeat sid $ now-ms
-                mark-client-active! sid client-revision true
+            match (get @*client-states sid)
+              (:none) &unit
+              (:some state)
+                if
+                  = :active $ :status state
+                  swap! *client-states set-client-last-heartbeat sid $ now-ms
+                  mark-client-active! sid client-revision true
             , &unit
           :schema $ quote $ Fn Number Number (-> Unit) (:features :io :state)
           :tests $ [] $ %{} 'TestEntry
@@ -7428,12 +7427,16 @@
                 merged $ merge base-data $ decode-map-as
                   if logged-in?
                     let
-                        user $ match
-                          schema/read-path db $ [] :users $ .unwrap user-id
-                          (:some value)
-                            decode-map-as value $ Map Tag Dynamic
+                        user $ match user-id
                           (:none)
                             decode-map-as None $ Map Tag Dynamic
+                          (:some uid)
+                            match
+                              schema/read-path db $ [] :users uid
+                              (:some value)
+                                decode-map-as value $ Map Tag Dynamic
+                              (:none)
+                                decode-map-as None $ Map Tag Dynamic
                         router $ match router-option
                           (:some value) (decode-map-as value 'Map)
                           (:none) (decode-map-as None 'Map)
@@ -8339,12 +8342,8 @@
                 = 2 $ count op-data
                 contains? (:sessions db) sid
               let
-                  username $
-                    nth op-data 0
-                    , .unwrap
-                  password $
-                    nth op-data 1
-                    , .unwrap
+                  username $ .unwrap-or (nth op-data 0) |
+                  password $ .unwrap-or (nth op-data 1) |
                   existing $ find
                     -> (:users db) (.distinct-values) (.to-list)
                     fn (user-record)
@@ -8375,12 +8374,8 @@
                 = 2 $ count op-data
                 contains? (:sessions db) sid
               let
-                  username $
-                    nth op-data 0
-                    , .unwrap
-                  password $
-                    nth op-data 1
-                    , .unwrap
+                  username $ .unwrap-or (nth op-data 0) |
+                  password $ .unwrap-or (nth op-data 1) |
                   existing $ find
                     -> (:users db) (.distinct-values) (.to-list)
                     fn (user-record)
@@ -11284,8 +11279,8 @@
         '*store $ %{} 'CodeEntry
           :code $ quote $ defref *store initial-store
           :schema $ quote $ Ref AppStore
-        'bootstrap-session! $ %{} 'CodeEntry $ :code
-          quote $ defn bootstrap-session! ()
+        'bootstrap-session! $ %{} 'CodeEntry
+          :code $ quote $ defn bootstrap-session! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             api/fetch-me! $ fn (res)
               fn-type $ Fn
@@ -11311,8 +11306,9 @@
                         render-app!
                         , &unit
                     (:some user) (on-authenticated! user None)
-        'dispatch! $ %{} 'CodeEntry $ :code
-          quote $ defn dispatch! (op)
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'dispatch! $ %{} 'CodeEntry
+          :code $ quote $ defn dispatch! (op)
             fn-type $ Fn WebOp (-> Unit) (:features :io :js-ffi :state)
             match op
               (:submit-auth) (handle-submit-auth!)
@@ -11352,8 +11348,9 @@
                   apply-draft-op s op
                 render-app!
                 , &unit
-        'handle-delete-finished-task! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-delete-finished-task! (tid)
+          :schema $ quote $ Fn WebOp (-> Unit) (:features :io :js-ffi :state)
+        'handle-delete-finished-task! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-delete-finished-task! (tid)
             fn-type $ Fn Number (-> Unit) (:features :io :js-ffi :state)
             let
                 s @*store
@@ -11371,8 +11368,9 @@
                         fn-type $ Fn AppStore $ -> AppStore
                         assoc st :busy? false
                       load-finished-tasks! (:finished-page s) (:finished-query s)
-        'handle-delete-note! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-delete-note! (nid)
+          :schema $ quote $ Fn Number (-> Unit) (:features :io :js-ffi :state)
+        'handle-delete-note! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-delete-note! (nid)
             fn-type $ Fn Number (-> Unit) (:features :io :js-ffi :state)
             swap! *store $ fn (s)
               fn-type $ Fn AppStore $ -> AppStore
@@ -11383,8 +11381,9 @@
               match res
                 (:err msg) (set-error! msg)
                 (:ok _) (load-notes!)
-        'handle-delete-task! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-delete-task! (tid)
+          :schema $ quote $ Fn Number (-> Unit) (:features :io :js-ffi :state)
+        'handle-delete-task! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-delete-task! (tid)
             fn-type $ Fn Number (-> Unit) (:features :io :js-ffi :state)
             swap! *store $ fn (s)
               fn-type $ Fn AppStore $ -> AppStore
@@ -11395,8 +11394,9 @@
               match res
                 (:err msg) (set-error! msg)
                 (:ok _) (load-tasks!)
-        'handle-finish-task! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-finish-task! (tid)
+          :schema $ quote $ Fn Number (-> Unit) (:features :io :js-ffi :state)
+        'handle-finish-task! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-finish-task! (tid)
             fn-type $ Fn Number (-> Unit) (:features :io :js-ffi :state)
             let
                 payload $ JsonValue :object $ {}
@@ -11410,8 +11410,9 @@
                 match res
                   (:err msg) (set-error! msg)
                   (:ok _) (load-tasks!)
-        'handle-logout! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-logout! ()
+          :schema $ quote $ Fn Number (-> Unit) (:features :io :js-ffi :state)
+        'handle-logout! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-logout! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             swap! *store $ fn (s)
               fn-type $ Fn AppStore $ -> AppStore
@@ -11422,8 +11423,9 @@
               reset! *store $ assoc initial-store :loading? false
               render-app!
               , &unit
-        'handle-reopen-task! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-reopen-task! (tid)
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'handle-reopen-task! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-reopen-task! (tid)
             fn-type $ Fn Number (-> Unit) (:features :io :js-ffi :state)
             let
                 s @*store
@@ -11440,8 +11442,9 @@
                   (:ok _)
                     do (load-tasks!)
                       load-finished-tasks! (:finished-page s) (:finished-query s)
-        'handle-save-edit-note! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-save-edit-note! ()
+          :schema $ quote $ Fn Number (-> Unit) (:features :io :js-ffi :state)
+        'handle-save-edit-note! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-save-edit-note! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             let
                 s @*store
@@ -11466,8 +11469,9 @@
                                   fn-type $ Fn AppStore $ -> AppStore
                                   -> st (assoc :editing-note-id None) (assoc :editing-note-text |)
                                 load-notes!
-        'handle-save-edit-task! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-save-edit-task! ()
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'handle-save-edit-task! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-save-edit-task! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             let
                 s @*store
@@ -11496,8 +11500,9 @@
                                   fn-type $ Fn AppStore $ -> AppStore
                                   -> st (assoc :editing-task-id None) (assoc :editing-task-text |) (assoc :editing-task-detail |)
                                 load-tasks!
-        'handle-submit-auth! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-submit-auth! ()
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'handle-submit-auth! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-submit-auth! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             let
                 s @*store
@@ -11512,8 +11517,9 @@
                     (:err msg) (set-error! msg)
                     (:ok user)
                       on-authenticated! user $ Some "|欢迎回来"
-        'handle-submit-new-note! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-submit-new-note! ()
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'handle-submit-new-note! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-submit-new-note! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             let
                 text $ .trim (:new-note-text @*store) "| "
@@ -11532,8 +11538,9 @@
                           fn-type $ Fn AppStore $ -> AppStore
                           assoc s :new-note-text |
                         load-notes!
-        'handle-submit-new-task! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-submit-new-task! ()
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'handle-submit-new-task! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-submit-new-task! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             let
                 text $ .trim (:new-task-text @*store) "| "
@@ -11552,8 +11559,9 @@
                           fn-type $ Fn AppStore $ -> AppStore
                           assoc s :new-task-text |
                         load-tasks!
-        'handle-toggle-pending-task! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-toggle-pending-task! (tid next-pending)
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'handle-toggle-pending-task! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-toggle-pending-task! (tid next-pending)
             fn-type $ Fn Number Bool (-> Unit) (:features :io :js-ffi :state)
             let
                 payload $ JsonValue :object $ {}
@@ -11567,8 +11575,9 @@
                 match res
                   (:err msg) (set-error! msg)
                   (:ok _) (load-tasks!)
-        'handle-touch-task! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-touch-task! (tid)
+          :schema $ quote $ Fn Number Bool (-> Unit) (:features :io :js-ffi :state)
+        'handle-touch-task! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-touch-task! (tid)
             fn-type $ Fn Number (-> Unit) (:features :io :js-ffi :state)
             let
                 payload $ JsonValue :object $ {}
@@ -11582,8 +11591,9 @@
                 match res
                   (:err msg) (set-error! msg)
                   (:ok _) (load-tasks!)
-        'load-finished-tasks! $ %{} 'CodeEntry $ :code
-          quote $ defn load-finished-tasks! (page q)
+          :schema $ quote $ Fn Number (-> Unit) (:features :io :js-ffi :state)
+        'load-finished-tasks! $ %{} 'CodeEntry
+          :code $ quote $ defn load-finished-tasks! (page q)
             fn-type $ Fn Number String (-> Unit) (:features :io :js-ffi :state)
             let
                 limit $ :finished-limit @*store
@@ -11607,8 +11617,9 @@
                           assoc :finished-loading? false
                       render-app!
                       , &unit
-        'load-health! $ %{} 'CodeEntry $ :code
-          quote $ defn load-health! ()
+          :schema $ quote $ Fn Number String (-> Unit) (:features :io :js-ffi :state)
+        'load-health! $ %{} 'CodeEntry
+          :code $ quote $ defn load-health! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             api/fetch-health! $ fn (res)
               fn-type $ Fn (Result app.wasi.domain/HealthInfo String) (-> Unit) (:features :io :js-ffi :state)
@@ -11621,8 +11632,9 @@
                       assoc s :health $ Some h
                     render-app!
                     , &unit
-        'load-notes! $ %{} 'CodeEntry $ :code
-          quote $ defn load-notes! ()
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'load-notes! $ %{} 'CodeEntry
+          :code $ quote $ defn load-notes! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             api/fetch-notes! $ fn (res)
               fn-type $ Fn
@@ -11638,8 +11650,9 @@
                       -> s (assoc :notes notes) (assoc :busy? false)
                     render-app!
                     , &unit
-        'load-tasks! $ %{} 'CodeEntry $ :code
-          quote $ defn load-tasks! ()
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'load-tasks! $ %{} 'CodeEntry
+          :code $ quote $ defn load-tasks! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             api/fetch-tasks! $ fn (res)
               fn-type $ Fn
@@ -11655,19 +11668,22 @@
                       -> s (assoc :tasks tasks) (assoc :busy? false)
                     render-app!
                     , &unit
-        'main! $ %{} 'CodeEntry $ :code
-          quote $ defn main! ()
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'main! $ %{} 'CodeEntry
+          :code $ quote $ defn main! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             render-app!
             bootstrap-session!
-        'mount-target $ %{} 'CodeEntry $ :code
-          quote $ defn mount-target ()
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'mount-target $ %{} 'CodeEntry
+          :code $ quote $ defn mount-target ()
             fn-type $ Fn (-> DomElement) (:features :js-ffi)
             match (query-selector |#app)
               (:some el) el
               (:none) (raise "|Missing #app mount element")
-        'on-authenticated! $ %{} 'CodeEntry $ :code
-          quote $ defn on-authenticated! (user notice)
+          :schema $ quote $ Fn (-> DomElement) (:features :js-ffi)
+        'on-authenticated! $ %{} 'CodeEntry
+          :code $ quote $ defn on-authenticated! (user notice)
             fn-type $ Fn AuthUser (Option String) (-> Unit) (:features :io :js-ffi :state)
             swap! *store $ fn (s)
               fn-type $ Fn AppStore $ -> AppStore
@@ -11680,21 +11696,24 @@
             load-tasks!
             load-notes!
             load-health!
-        'reload! $ %{} 'CodeEntry $ :code
-          quote $ defn reload! ()
+          :schema $ quote $ Fn AuthUser (Option String) (-> Unit) (:features :io :js-ffi :state)
+        'reload! $ %{} 'CodeEntry
+          :code $ quote $ defn reload! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             clear-cache!
             render-app!
             , &unit
-        'render-app! $ %{} 'CodeEntry $ :code
-          quote $ defn render-app! ()
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'render-app! $ %{} 'CodeEntry
+          :code $ quote $ defn render-app! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             render-with! (mount-target)
               fn () $ comp-app @*store
               , dispatch!
             , &unit
-        'set-error! $ %{} 'CodeEntry $ :code
-          quote $ defn set-error! (msg)
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'set-error! $ %{} 'CodeEntry
+          :code $ quote $ defn set-error! (msg)
             fn-type $ Fn String (-> Unit) (:features :io :js-ffi :state)
             swap! *store $ fn (s)
               fn-type $ Fn AppStore $ -> AppStore
@@ -11703,6 +11722,7 @@
                 assoc :notice-msg None
             render-app!
             , &unit
+          :schema $ quote $ Fn String (-> Unit) (:features :io :js-ffi :state)
       :ns $ %{} 'NsEntry $ :code
         quote $ ns app.wasi.web $ :require
           app.wasi.domain :refer $ AuthUser
@@ -12048,8 +12068,10 @@
               (:states cursor payload)
                 assoc store :states $ update-states-tree (:states store) cursor payload
               _ store
-        'initial-store $ %{} 'CodeEntry $ :code
-          quote $ def initial-store $ AppStore :loading? true :busy? false :user None :health None :tab (TabKind :tasks) :auth-mode (AuthMode :login) :auth-username | :auth-password | :auth-invite-code | :auth-nickname | :error-msg None :notice-msg None :tasks ([]) :task-filter (TaskFilter :working) :new-task-text | :editing-task-id None :editing-task-text | :editing-task-detail | :finished-tasks ([]) :finished-total 0 :finished-page 0 :finished-limit 50 :finished-query | :finished-loading? false :notes ([]) :new-note-text | :editing-note-id None :editing-note-text | :states (empty-states)
+        'initial-store $ %{} 'CodeEntry
+          :code $ quote $ def initial-store
+            AppStore :loading? true :busy? false :user None :health None :tab (TabKind :tasks) :auth-mode (AuthMode :login) :auth-username | :auth-password | :auth-invite-code | :auth-nickname | :error-msg None :notice-msg None :tasks ([]) :task-filter (TaskFilter :working) :new-task-text | :editing-task-id None :editing-task-text | :editing-task-detail | :finished-tasks ([]) :finished-total 0 :finished-page 0 :finished-limit 50 :finished-query | :finished-loading? false :notes ([]) :new-note-text | :editing-note-id None :editing-note-text | :states $ empty-states
+          :schema $ quote AppStore
       :ns $ %{} 'NsEntry $ :code
         quote $ ns app.wasi.web-types $ :require
           app.wasi.domain :refer $ AuthUser HealthInfo NoteRecord TaskRecord
