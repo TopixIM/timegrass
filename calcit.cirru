@@ -658,8 +658,9 @@
                         {}
                         fn (info d!)
                           fn-type $ Fn (Map Tag respo-message.schema/MessageField)
-                            Fn schema/Op $ -> Unit
+                            Fn schema/Op (-> Unit) (:features :io :state)
                             -> Unit
+                            :features :io :state
                           match (get info :id)
                             (:some id-val)
                               match (try-decode-map-as id-val 'String)
@@ -938,7 +939,7 @@
                 <>
                   if (= :initial state) |Loading... "|Socket broken! Click to retry."
                   {} (:font-family ui/font-fancy) (:font-weight 100) (:font-size 24)
-          :schema $ quote $ Fn Tag (-> respo.schema/Component)
+          :schema $ quote $ Fn Tag (-> respo.schema/Component) (:features :io :state)
         'comp-status-color $ %{} 'CodeEntry
           :code $ quote $ defcomp comp-status-color (color)
             div $ {} (:class-name css-status-color)
@@ -946,7 +947,7 @@
                 (:some value)
                   {} $ :background-color value
                 (:none) ({})
-          :schema $ quote $ Fn (Option String) (-> respo.schema/Component)
+          :schema $ quote $ Fn (Option String) (-> respo.schema/Component) (:features :io :state)
         'css-container $ %{} 'CodeEntry
           :code $ quote $ defstyle css-container
             {} $ |$0 $ merge ui/global ui/fullscreen ui/column
@@ -1078,7 +1079,7 @@
                                   d! $ app.schema/Op :task/put-back task-id
                               _ &unit
                       , &unit
-          :schema $ quote $ Fn respo.schema/States schema/FinishedTaskView (-> respo.schema/Component) (:features :js-ffi)
+          :schema $ quote $ Fn respo.schema/States schema/FinishedTaskView (-> respo.schema/Component) (:features :io :js-ffi :state)
           :tests $ []
             %{} 'TestEntry (:name |accepts-tag-string-number-state-branches)
               :code $ quote $ let
@@ -1409,6 +1410,7 @@
             Map String $ Map Tag TaskVal
             -> respo.schema/Component
             :generics StateKey StateVal RouteVal TaskVal
+            :features :io :state
           :tests $ []
             %{} 'TestEntry (:name |route-preserves-zero-and-extra-fields)
               :code $ quote $ let
@@ -1625,7 +1627,7 @@
                     span $ {} (:inner-text "|Log in")
                       :style $ merge style/link
                       :on-click $ on-submit (:username credentials) (:password credentials) false
-          :schema $ quote $ Fn respo.schema/States (-> respo.schema/Component)
+          :schema $ quote $ Fn respo.schema/States (-> respo.schema/Component) (:features :io :state)
           :tests $ []
             %{} 'TestEntry (:name |mixed-cursor-input-tree)
               :code $ quote $ let
@@ -2112,7 +2114,7 @@
                   <> $ if logged-in? |Me |Guest
                   respo.comp.space/space-x 8
                   <> $ member-count-text count-members
-          :schema $ quote $ Fn Bool (Option Number) Tag (-> respo.schema/Component)
+          :schema $ quote $ Fn Bool (Option Number) Tag (-> respo.schema/Component) (:features :io :state)
         'css-entry $ %{} 'CodeEntry
           :code $ quote $ defstyle css-entry
             {}
@@ -2639,6 +2641,7 @@
               Fn schema/Op $ -> Unit
               -> Unit
             -> respo.schema/Component
+            :features :io :state
           :tests $ [] $ %{} 'TestEntry (:name |forwards-event-and-dispatch-once)
             :code $ quote $ let
                 calls $ ref 0
@@ -2683,7 +2686,7 @@
                 :class-name $ str-spaced css/center css/font-fancy
                 :style $ {} $ :color (hsl 0 0 80)
               <> "|No tasks"
-          :schema $ quote $ Fn (-> respo.schema/Component)
+          :schema $ quote $ Fn (-> respo.schema/Component) (:features :io :state)
         'comp-overview $ %{} 'CodeEntry
           :code $ quote $ defcomp comp-overview (states today tasks) (schema/assert-map! states)
             let
@@ -3482,6 +3485,7 @@
               Fn schema/Op $ -> Unit
               -> Unit
             -> respo.schema/Component
+            :features :io :state
           :tests $ []
             %{} 'TestEntry (:name |absent-handler)
               :code $ quote $ let
@@ -3840,7 +3844,7 @@
                         js-ffi.browser/storage-remove! $ :storage-key config/site
                         , &unit
                     <> "|Log out"
-          :schema $ quote $ Fn (Map Tag UserVal) (Map MemberKey String) (-> respo.schema/Component) (:generics UserVal MemberKey)
+          :schema $ quote $ Fn (Map Tag UserVal) (Map MemberKey String) (-> respo.schema/Component) (:generics UserVal MemberKey) (:features :io :state)
           :tests $ [] $ %{} 'TestEntry (:name |preserves-greeting-stringification)
             :code $ quote $
               fn ()
