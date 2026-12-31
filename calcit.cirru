@@ -2222,7 +2222,7 @@
               <> title
           :schema $ quote $ Fn String
             Fn $ -> schema/Route
-            , Bool (-> respo.schema/Element)
+            , Bool (-> respo.schema/Element) (:features :io)
         'week-bounds $ %{} 'CodeEntry
           :code $ quote $ defn week-bounds (year week)
             let
@@ -3909,6 +3909,7 @@
           :schema $ quote $ Fn (Map MemberKey String) String
             -> $ Map MemberKey respo.schema/Element
             :generics MemberKey
+            :features :io
           :tests $ []
             %{} 'TestEntry (:name |preserves-number-key-and-guest)
               :code $ quote $ assert=
